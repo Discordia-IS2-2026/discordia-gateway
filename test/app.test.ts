@@ -1,0 +1,195 @@
+import http from "http";
+import request from "supertest";
+import jwt from "jsonwebtoken";
+
+// Mock de Redis, igual que en rateLimiter.test.ts -- Jest aisla los
+// módulos por archivo de test, así que este mock no interfiere con el
+// de rateLimiter.test.ts ni viceversa.
+jest.mock("redis", () => {
+  const client = {
+    connect: jest.fn().mockResolvedValue(undefined),
+    on: jest.fn(),
+    incr: jest.fn().mockResolvedValue(1),
+    expire: jest.fn().mockResolvedValue(undefined),
+    ping: jest.fn().mockResolvedValue("PONG"),
+  };
+  return { createClient: jest.fn(() => client) };
+});
+
+import { createClient } from "redis";
+import { app } from "../src/app";
+
+const redisMock = (createClient as unknown as jest.Mock)();
+
+function signToken(rol: "user" | "staff", type: "access" | "refresh" = "access") {
+  return jwt.sign({ sub: "test-user", rol, type }, "test-secret");
+}
+
+describe("discordia-gateway - app end-to-end", () => {
+  // Servidores HTTP reales, mínimos, que hacen de discordia-users y
+  // discordia-media falsos -- permiten confirmar qué path les llega
+  // de verdad después de pasar por el proxy (el bug de pathRewrite
+  // encontrado manualmente solo se puede probar así).
+  let usersServer: http.Server;
+  let mediaServer: http.Server;
+  let lastUsersRequest: { method?: string; url?: string } = {};
+  let lastMediaRequest: { method?: string; url?: string } = {};
+
+  beforeAll((done) => {
+    usersServer = http.createServer((req, res) => {
+      lastUsersRequest = { method: req.method, url: req.url };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ pathRecibido: req.url }));
+    });
+    mediaServer = http.createServer((req, res) => {
+      lastMediaRequest = { method: req.method, url: req.url };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ pathRecibido: req.url }));
+    });
+
+    usersServer.listen(34567, () => mediaServer.listen(34568, done));
+  });
+
+  afterAll((done) => {
+    usersServer.close(() => mediaServer.close(done));
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    redisMock.incr.mockResolvedValue(1);
+    redisMock.ping.mockResolvedValue("PONG");
+  });
+
+  describe("/livez y /readyz", () => {
+    it("GET /livez responde 200 sin tocar Redis", async () => {
+      const res = await request(app).get("/livez");
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ status: "alive" });
+      expect(redisMock.ping).not.toHaveBeenCalled();
+    });
+
+    it("GET /readyz responde 200 cuando Redis está disponible", async () => {
+      const res = await request(app).get("/readyz");
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ status: "ready" });
+    });
+
+    it("GET /readyz responde 503 cuando Redis falla", async () => {
+      redisMock.ping.mockRejectedValueOnce(new Error("caído"));
+
+      const res = await request(app).get("/readyz");
+
+      expect(res.status).toBe(503);
+      expect(res.body.reason).toBe("redis unreachable");
+    });
+  });
+
+  describe("rutas protegidas", () => {
+    it("GET /users/me sin token responde 401", async () => {
+      const res = await request(app).get("/users/me");
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: "Token no provisto" });
+    });
+
+    it("GET /users/me con un refresh token responde 401 (confusión de tipos)", async () => {
+      const token = signToken("user", "refresh");
+
+      const res = await request(app)
+        .get("/users/me")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(401);
+    });
+
+    it("GET /users/me con access token válido llega a discordia-users con el path completo", async () => {
+      const token = signToken("user");
+
+      const res = await request(app)
+        .get("/users/me")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      //Confirma el fix del bug real: antes llegaba "/me", recortado
+      //por Express al montar el proxy en "/users".
+      expect(lastUsersRequest.url).toBe("/users/me");
+    });
+  });
+
+  describe("rutas públicas y el proxy", () => {
+    it("POST /auth/login no exige token y reenvía el path completo", async () => {
+      const res = await request(app)
+        .post("/auth/login")
+        .send({ email: "a@a.com", password: "x" });
+
+      expect(res.status).toBe(200);
+      //Confirma el mismo fix del lado de "/auth".
+      expect(lastUsersRequest.url).toBe("/auth/login");
+    });
+
+    it("propaga el x-trace-id en la respuesta", async () => {
+      const res = await request(app).get("/livez");
+
+      expect(res.headers["x-trace-id"]).toBeDefined();
+    });
+
+    it("reusa el x-trace-id si la request ya lo trae", async () => {
+      const res = await request(app)
+        .get("/livez")
+        .set("x-trace-id", "un-trace-id-de-prueba");
+
+      expect(res.headers["x-trace-id"]).toBe("un-trace-id-de-prueba");
+    });
+  });
+
+  describe("rate limiting en /auth/login", () => {
+    it("deja pasar mientras no se supera el máximo", async () => {
+      redisMock.incr.mockResolvedValue(5);
+
+      const res = await request(app).post("/auth/login").send({});
+
+      expect(res.status).toBe(200);
+    });
+
+    it("bloquea con 429 al superar el máximo de intentos", async () => {
+      redisMock.incr.mockResolvedValue(11);
+
+      const res = await request(app).post("/auth/login").send({});
+
+      expect(res.status).toBe(429);
+    });
+
+    it("deja pasar (fail-open) si Redis falla durante el rate limit", async () => {
+      redisMock.incr.mockRejectedValue(new Error("caído"));
+
+      const res = await request(app).post("/auth/login").send({});
+
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe("/admin/ping y requireStaff", () => {
+    it("permite el acceso con rol staff", async () => {
+      const token = signToken("staff");
+
+      const res = await request(app)
+        .get("/admin/ping")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ok: true });
+    });
+
+    it("bloquea con 403 a un usuario sin rol staff", async () => {
+      const token = signToken("user");
+
+      const res = await request(app)
+        .get("/admin/ping")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(403);
+    });
+  });
+});

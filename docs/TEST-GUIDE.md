@@ -65,6 +65,11 @@ curl -i -X POST http://localhost:3000/auth/login \
   -d '{"email":"test@test.com","password":"x"}'
 ```
 
+si querés probar el rate limiting de verdad (no solo el fail-open), levantá un Redis real antes:
+```bash
+docker run -d -p 6379:6379 redis:7-alpine
+```
+
 ## 5. Probar la autenticación con tokens reales, sin depender de `discordia-users`
 
 Como `discordia-users` todavía no existe en este proyecto, hace falta
