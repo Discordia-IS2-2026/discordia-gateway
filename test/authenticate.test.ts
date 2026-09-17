@@ -1,0 +1,151 @@
+import { Response } from "express";
+import jwt from "jsonwebtoken";
+import { authenticate, requireStaff, AuthenticatedRequest } from "../src/middleware/authenticate";
+
+function mockResponse(): Response {
+  const res: any = {};
+  res.status = jest.fn().mockReturnValue(res);
+  res.json = jest.fn().mockReturnValue(res);
+  return res as Response;
+}
+
+describe("authenticate", () => {
+  it("deja pasar rutas públicas sin exigir token", () => {
+    const req = { path: "/auth/login", headers: {} } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it("rechaza con 401 si no hay header Authorization", () => {
+    const req = { path: "/users/me", headers: {} } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("rechaza con 401 si el token es inválido", () => {
+    const req = {
+      path: "/users/me",
+      headers: { authorization: "Bearer token-falso" },
+    } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("acepta un token de tipo access y deja el usuario en req.user", () => {
+    const token = jwt.sign({ sub: "user-123", rol: "user", type: "access" }, "test-secret");
+    const req = {
+      path: "/users/me",
+      headers: { authorization: `Bearer ${token}` },
+    } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(req.user).toEqual({ id: "user-123", rol: "user" });
+  });
+
+  it("rechaza con 401 un refresh token usado como access token (mismo secreto, type distinto)", () => {
+    const refreshToken = jwt.sign({ sub: "user-123", rol: "user", type: "refresh" }, "test-secret");
+    const req = {
+      path: "/users/me",
+      headers: { authorization: `Bearer ${refreshToken}` },
+    } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("rechaza con 401 un token sin el campo type (formato antiguo, ya no válido)", () => {
+    const tokenSinType = jwt.sign({ sub: "user-123", rol: "user" }, "test-secret");
+    const req = {
+      path: "/users/me",
+      headers: { authorization: `Bearer ${tokenSinType}` },
+    } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("deja pasar /auth/refresh sin token (bug corregido: antes exigía JWT)", () => {
+    const req = { path: "/auth/refresh", headers: {} } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it("deja pasar las rutas de recupero de contraseña sin token", () => {
+    for (const path of ["/auth/password/forgot", "/auth/password/reset"]) {
+      const req = { path, headers: {} } as AuthenticatedRequest;
+      const res = mockResponse();
+      const next = jest.fn();
+
+      authenticate(req, res, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("exige token en /auth/logout (no es una ruta pública)", () => {
+    const req = { path: "/auth/logout", headers: {} } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe("requireStaff", () => {
+  it("bloquea con 403 a un usuario que no es staff", () => {
+    const req = { user: { id: "1", rol: "user" } } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    requireStaff(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("deja pasar a un usuario con rol staff", () => {
+    const req = { user: { id: "1", rol: "staff" } } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    requireStaff(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+});
