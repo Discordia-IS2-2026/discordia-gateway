@@ -1,10 +1,19 @@
 import express from "express";
+import cors from "cors";
 import { authenticate, requireStaff } from "./middleware/authenticate";
 import { rateLimit } from "./middleware/rateLimiter";
 import { attachTraceId, usersProxy, mediaProxy } from "./routes/proxy";
 import { healthRouter } from "./health";
+import { config } from "./config";
 
 export const app = express();
+
+app.use(
+  cors({
+    origin: config.corsAllowedOrigins,
+    credentials: true,
+  })
+);
 
 app.use(attachTraceId);
 app.use(healthRouter);

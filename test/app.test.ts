@@ -192,4 +192,34 @@ describe("discordia-gateway - app end-to-end", () => {
       expect(res.status).toBe(403);
     });
   });
+
+  describe("CORS (bug real: discordia-backoffice le pega directo al Gateway, a diferencia de discordia-web que pasa por el proxy de Vite)", () => {
+    it("responde el preflight OPTIONS de un origen permitido sin 405", async () => {
+      const res = await request(app)
+        .options("/auth/login")
+        .set("Origin", "http://localhost:5174")
+        .set("Access-Control-Request-Method", "POST");
+
+      expect(res.status).not.toBe(405);
+      expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:5174");
+    });
+
+    it("la respuesta real también trae el header de origen permitido", async () => {
+      const res = await request(app)
+        .post("/auth/login")
+        .set("Origin", "http://localhost:5174")
+        .send({});
+
+      expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:5174");
+    });
+
+    it("un origen no incluido en la lista no recibe el header de CORS", async () => {
+      const res = await request(app)
+        .options("/auth/login")
+        .set("Origin", "http://evil.example.com")
+        .set("Access-Control-Request-Method", "POST");
+
+      expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+    });
+  });
 });

@@ -8,7 +8,13 @@ export const config = {
     users: process.env.USERS_SERVICE_URL ?? "http://localhost:8000",
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",
   },
+
+  corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS ?? "http://localhost:5173,http://localhost:5174")
+    .split(",")
+    .map((origin) => origin.trim()),
 };
+
+
 
 // Rutas que NO requieren JWT: registro, login, refresh y recupero de
 // contraseña son el punto de entrada antes de tener (o al renovar) un token.
