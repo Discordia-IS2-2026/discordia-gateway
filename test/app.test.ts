@@ -91,7 +91,7 @@ describe("discordia-gateway - app end-to-end", () => {
       const res = await request(app).get("/users/me");
 
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ error: "Token no provisto" });
+      expect(res.body).toEqual({ detail: "Token no provisto" });
     });
 
     it("GET /users/me con un refresh token responde 401 (confusión de tipos)", async () => {

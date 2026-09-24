@@ -17,7 +17,7 @@ export function authenticate(
 
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Token no provisto" });
+    return res.status(401).json({ detail: "Token no provisto" });
   }
 
   const token = header.slice("Bearer ".length);
@@ -30,13 +30,13 @@ export function authenticate(
     };
 
     if (payload.type !== "access") {
-      return res.status(401).json({ error: "Token inválido o expirado" });
+      return res.status(401).json({ detail: "Token inválido o expirado" });
     }
 
     req.user = { id: payload.sub, rol: payload.rol };
     next();
   } catch (err) {
-    return res.status(401).json({ error: "Token inválido o expirado" });
+    return res.status(401).json({ detail: "Token inválido o expirado" });
   }
 }
 
@@ -46,7 +46,7 @@ export function requireStaff(
   next: NextFunction
 ) {
   if (req.user?.rol !== "staff") {
-    return res.status(403).json({ error: "Requiere rol de staff" });
+    return res.status(403).json({ detail: "Requiere rol de staff" });
   }
   next();
 }

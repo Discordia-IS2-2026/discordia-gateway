@@ -44,7 +44,7 @@ export function rateLimit({ windowSeconds, maxAttempts }: RateLimitOptions) {
 
       if (attempts > maxAttempts) {
         return res.status(429).json({
-          error: "Demasiados intentos, intentá de nuevo más tarde",
+          detail: "Demasiados intentos, intentá de nuevo más tarde",
         });
       }
     } catch (err) {
