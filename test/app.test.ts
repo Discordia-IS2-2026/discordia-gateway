@@ -12,6 +12,7 @@ jest.mock("redis", () => {
     incr: jest.fn().mockResolvedValue(1),
     expire: jest.fn().mockResolvedValue(undefined),
     ping: jest.fn().mockResolvedValue("PONG"),
+    get: jest.fn().mockResolvedValue(null),
   };
   return { createClient: jest.fn(() => client) };
 });
@@ -47,7 +48,9 @@ describe("discordia-gateway - app end-to-end", () => {
       res.end(JSON.stringify({ pathRecibido: req.url }));
     });
 
-    usersServer.listen(34567, () => mediaServer.listen(34568, done));
+    usersServer.listen(34567, () =>
+      mediaServer.listen(34568, done)
+    );
   });
 
   afterAll((done) => {
@@ -58,6 +61,8 @@ describe("discordia-gateway - app end-to-end", () => {
     jest.clearAllMocks();
     redisMock.incr.mockResolvedValue(1);
     redisMock.ping.mockResolvedValue("PONG");
+    redisMock.get.mockResolvedValue(null);
+    lastUsersRequest = {};
   });
 
   describe("/livez y /readyz", () => {
@@ -115,6 +120,45 @@ describe("discordia-gateway - app end-to-end", () => {
       //Confirma el fix del bug real: antes llegaba "/me", recortado
       //por Express al montar el proxy en "/users".
       expect(lastUsersRequest.url).toBe("/users/me");
+    });
+  });
+
+  describe("revocación de access tokens (reset de contraseña en discordia-users)", () => {
+    it("rechaza con 401 un token emitido antes de la marca password_revoked", async () => {
+      const iat = Math.floor(Date.now() / 1000) - 60;
+      const token = jwt.sign({ sub: "test-user", rol: "user", type: "access", iat }, "test-secret");
+      redisMock.get.mockResolvedValueOnce(String(iat + 30));
+
+      const res = await request(app)
+        .get("/users/me")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(401);
+      expect(redisMock.get).toHaveBeenCalledWith("password_revoked:test-user");
+      expect(lastUsersRequest.url).toBeUndefined();
+    });
+
+    it("deja pasar un token emitido después de la marca", async () => {
+      const iat = Math.floor(Date.now() / 1000);
+      const token = jwt.sign({ sub: "test-user", rol: "user", type: "access", iat }, "test-secret");
+      redisMock.get.mockResolvedValueOnce(String(iat - 30));
+
+      const res = await request(app)
+        .get("/users/me")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+    });
+
+    it("deja pasar (fail-open) si Redis falla al chequear la revocación", async () => {
+      const token = signToken("user");
+      redisMock.get.mockRejectedValueOnce(new Error("caído"));
+
+      const res = await request(app)
+        .get("/users/me")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
     });
   });
 

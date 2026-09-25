@@ -29,12 +29,12 @@ export const serversProxy = createProxyMiddleware({
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });
 
-/*ws: true habilita que este mismo proxy tambien reenvie el upgrade de
-WebSocket (la conexion de Socket.IO) hacia discordia-messaging, no
-solo las requests HTTP normales de historial/reacciones.*/
+/* Sin `ws: true` a proposito: con esa opcion http-proxy-middleware se engancha
+solo al evento "upgrade" en la primera request HTTP y proxea el WebSocket SIN
+autenticar (y deja como no-op a proxy.upgrade). El upgrade lo maneja
+routes/upgrade.ts, que valida el JWT antes de llamar a messagingProxy.upgrade. */
 export const messagingProxy = createProxyMiddleware({
   target: config.services.messaging,
   changeOrigin: true,
-  ws: true,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });

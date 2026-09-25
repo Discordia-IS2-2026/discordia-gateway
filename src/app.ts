@@ -3,6 +3,7 @@ import cors from "cors";
 import { authenticate, requireStaff } from "./middleware/authenticate";
 import { rateLimit } from "./middleware/rateLimiter";
 import { injectUserId } from "./middleware/injectUserId";
+import { checkRevocation } from "./middleware/revocation";
 import { attachTraceId, usersProxy, mediaProxy, serversProxy, messagingProxy } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
@@ -31,6 +32,7 @@ app.use(
 
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);
+app.use(checkRevocation);
 
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);

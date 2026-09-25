@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { createClient } from "redis";
 import { config } from "../config";
 
-const redis = createClient({
+export const redis = createClient({
   url: config.redisUrl,
   disableOfflineQueue: true,
   socket: {
