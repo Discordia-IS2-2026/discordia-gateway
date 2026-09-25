@@ -1,0 +1,51 @@
+import express from "express";
+import cors from "cors";
+import { authenticate, requireStaff } from "./middleware/authenticate";
+import { rateLimit } from "./middleware/rateLimiter";
+import { injectUserId } from "./middleware/injectUserId";
+import { checkRevocation } from "./middleware/revocation";
+import { attachTraceId, usersProxy, mediaProxy, serversProxy, messagingProxy } from "./routes/proxy";
+import { healthRouter } from "./health";
+import { config } from "./config";
+
+export const app = express();
+
+app.use(
+  cors({
+    origin: config.corsAllowedOrigins,
+    credentials: true,
+  })
+);
+
+app.use(attachTraceId);
+app.use(healthRouter);
+
+// Rate limiting específico sobre los endpoints sensibles, ANTES de rutear.
+app.use(
+  "/auth/login",
+  rateLimit({ windowSeconds: 300, maxAttempts: 10 }) // 10 intentos cada 5 min por IP
+);
+app.use(
+  "/auth/password/forgot",
+  rateLimit({ windowSeconds: 3600, maxAttempts: 5 }) // 5 intentos cada 1h por IP
+);
+
+// Validación de JWT para todo lo que no esté en publicRoutes.
+app.use(authenticate);
+app.use(checkRevocation);
+
+// Ruteo hacia cada microservicio.
+app.use("/auth", usersProxy);
+app.use("/users", usersProxy);
+app.use("/media", mediaProxy);
+
+app.use("/servers", injectUserId, serversProxy);
+app.use("/invites", injectUserId, serversProxy);
+app.use("/ownership-transfers", injectUserId, serversProxy);
+app.use("/channels", injectUserId, messagingProxy);
+app.use("/messages", injectUserId, messagingProxy);
+
+// Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
+app.get("/admin/ping", requireStaff, (_req, res) => {
+  res.json({ ok: true });
+});
