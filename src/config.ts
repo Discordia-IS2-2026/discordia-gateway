@@ -7,6 +7,8 @@ export const config = {
   services: {
     users: process.env.USERS_SERVICE_URL ?? "http://localhost:8000",
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",
+    servers: process.env.SERVERS_SERVICE_URL ?? "http://localhost:4020",
+    messaging: process.env.MESSAGING_SERVICE_URL ?? "http://localhost:4030",
   },
 
   corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS ?? "http://localhost:5173,http://localhost:5174")

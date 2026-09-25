@@ -13,13 +13,15 @@ import { app } from "../src/app";
 
 describe("index.ts", () => {
   it("arranca el servidor Express en el puerto configurado", () => {
+    const fakeServer = { on: jest.fn() };
     const listenSpy = jest
       .spyOn(app, "listen")
-      .mockImplementation(((..._args: unknown[]) => ({} as ReturnType<typeof app.listen>)) as typeof app.listen);
+      .mockImplementation(((..._args: unknown[]) => fakeServer as unknown as ReturnType<typeof app.listen>) as typeof app.listen);
 
     require("../src/index");
 
     expect(listenSpy).toHaveBeenCalled();
+    expect(fakeServer.on).toHaveBeenCalledWith("upgrade", expect.any(Function));
     listenSpy.mockRestore();
   });
 });

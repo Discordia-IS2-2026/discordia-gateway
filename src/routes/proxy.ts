@@ -22,3 +22,19 @@ export const mediaProxy = createProxyMiddleware({
   changeOrigin: true,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });
+
+export const serversProxy = createProxyMiddleware({
+  target: config.services.servers,
+  changeOrigin: true,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});
+
+/*ws: true habilita que este mismo proxy tambien reenvie el upgrade de
+WebSocket (la conexion de Socket.IO) hacia discordia-messaging, no
+solo las requests HTTP normales de historial/reacciones.*/
+export const messagingProxy = createProxyMiddleware({
+  target: config.services.messaging,
+  changeOrigin: true,
+  ws: true,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});

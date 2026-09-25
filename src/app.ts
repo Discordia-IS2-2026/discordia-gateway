@@ -2,7 +2,8 @@ import express from "express";
 import cors from "cors";
 import { authenticate, requireStaff } from "./middleware/authenticate";
 import { rateLimit } from "./middleware/rateLimiter";
-import { attachTraceId, usersProxy, mediaProxy } from "./routes/proxy";
+import { injectUserId } from "./middleware/injectUserId";
+import { attachTraceId, usersProxy, mediaProxy, serversProxy, messagingProxy } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
 
@@ -35,6 +36,11 @@ app.use(authenticate);
 app.use("/auth", usersProxy);
 app.use("/users", usersProxy);
 app.use("/media", mediaProxy);
+
+app.use("/servers", injectUserId, serversProxy);
+app.use("/invites", injectUserId, serversProxy);
+app.use("/channels", injectUserId, messagingProxy);
+app.use("/messages", injectUserId, messagingProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
 app.get("/admin/ping", requireStaff, (_req, res) => {
