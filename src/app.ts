@@ -41,6 +41,7 @@ app.use("/media", mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
 app.use("/invites", injectUserId, serversProxy);
+app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
 

@@ -9,6 +9,7 @@ jest.mock("redis", () => {
     incr: jest.fn().mockResolvedValue(1),
     expire: jest.fn().mockResolvedValue(undefined),
     ping: jest.fn().mockResolvedValue("PONG"),
+    get: jest.fn().mockResolvedValue(null),
   };
   return { createClient: jest.fn(() => client) };
 });
@@ -24,9 +25,11 @@ describe("Ruteo hacia discordia-servers y discordia-messaging", () => {
   let messagingServer: http.Server;
   let lastServersRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
   let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
+  let serversRequestCount = 0;
 
   beforeAll((done) => {
     serversServer = http.createServer((req, res) => {
+      serversRequestCount += 1;
       lastServersRequest = { url: req.url, headers: req.headers };
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ pathRecibido: req.url }));
@@ -51,6 +54,27 @@ describe("Ruteo hacia discordia-servers y discordia-messaging", () => {
 
     expect(res.status).toBe(200);
     expect(lastServersRequest.url).toBe("/servers/me");
+  });
+
+  it("GET /ownership-transfers/me llega a discordia-servers con el path completo", async () => {
+    const token = signToken("user-transfer");
+
+    const res = await request(app)
+      .get("/ownership-transfers/me")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(lastServersRequest.url).toBe("/ownership-transfers/me");
+    expect(lastServersRequest.headers?.["x-user-id"]).toBe("user-transfer");
+  });
+
+  it("GET /ownership-transfers/me sin token responde 401 y no llega a discordia-servers", async () => {
+    const requestCountBefore = serversRequestCount;
+
+    const res = await request(app).get("/ownership-transfers/me");
+
+    expect(res.status).toBe(401);
+    expect(serversRequestCount).toBe(requestCountBefore);
   });
 
   it("GET /channels/:id/messages llega a discordia-messaging con el path completo", async () => {
@@ -82,6 +106,18 @@ describe("Ruteo hacia discordia-servers y discordia-messaging", () => {
         .set("x-user-id", "usuario-suplantado"); // intento de spoofing
 
       expect(lastServersRequest.headers?.["x-user-id"]).toBe("usuario-verdadero");
+    });
+
+    it("tambien pisa x-user-id en /ownership-transfers", async () => {
+      const token = signToken("owner-real");
+
+      await request(app)
+        .get("/ownership-transfers/me")
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-user-id", "owner-suplantado");
+
+      expect(lastServersRequest.url).toBe("/ownership-transfers/me");
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("owner-real");
     });
 
     it("lo mismo para discordia-messaging", async () => {
