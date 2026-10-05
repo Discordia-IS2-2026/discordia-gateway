@@ -20,9 +20,17 @@ function signToken(sub: string, rol: "user" | "staff" = "user") {
   return jwt.sign({ sub, rol, type: "access" }, "test-secret");
 }
 
-describe("Ruteo hacia discordia-servers y discordia-messaging", () => {
+describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notifications", () => {
   let serversServer: http.Server;
   let messagingServer: http.Server;
+  let notificationsServer: http.Server;
+  let lastNotificationsRequest: {
+    method?: string;
+    url?: string;
+    headers?: http.IncomingHttpHeaders;
+    body?: string;
+  } = {};
+  let notificationsRequestCount = 0;
   let lastServersRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
   let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
   let serversRequestCount = 0;
@@ -40,11 +48,81 @@ describe("Ruteo hacia discordia-servers y discordia-messaging", () => {
       res.end(JSON.stringify({ pathRecibido: req.url }));
     });
 
-    serversServer.listen(34569, () => messagingServer.listen(34570, done));
+    notificationsServer = http.createServer((req, res) => {
+      notificationsRequestCount += 1;
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        lastNotificationsRequest = { method: req.method, url: req.url, headers: req.headers, body };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ servers: [] }));
+      });
+    });
+
+    serversServer.listen(34569, () =>
+      messagingServer.listen(34570, () => notificationsServer.listen(34572, done))
+    );
   });
 
   afterAll((done) => {
-    serversServer.close(() => messagingServer.close(done));
+    serversServer.close(() => messagingServer.close(() => notificationsServer.close(done)));
+  });
+
+  describe("/read-states hacia discordia-notifications", () => {
+    beforeEach(() => {
+      lastNotificationsRequest = {};
+    });
+
+    it("GET /read-states llega con el path completo y el x-user-id del JWT", async () => {
+      const res = await request(app)
+        .get("/read-states")
+        .set("Authorization", `Bearer ${signToken("lector")}`)
+        .set("x-user-id", "usuario-suplantado");
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ servers: [] });
+      expect(lastNotificationsRequest.url).toBe("/read-states");
+      expect(lastNotificationsRequest.headers?.["x-user-id"]).toBe("lector");
+    });
+
+    it("POST /read-states/:channelId/ack reenvía método, path y body", async () => {
+      const channelId = "11111111-1111-1111-1111-111111111111";
+      const body = { lastMessageId: "581d3c50-bccb-11f1-8de9-0242ac120002" };
+
+      const res = await request(app)
+        .post(`/read-states/${channelId}/ack`)
+        .set("Authorization", `Bearer ${signToken("lector")}`)
+        .send(body);
+
+      expect(res.status).toBe(200);
+      expect(lastNotificationsRequest.method).toBe("POST");
+      expect(lastNotificationsRequest.url).toBe(`/read-states/${channelId}/ack`);
+      expect(JSON.parse(lastNotificationsRequest.body ?? "")).toEqual(body);
+      expect(lastNotificationsRequest.headers?.["x-user-id"]).toBe("lector");
+    });
+
+    it("POST /read-states/ack-all llega a discordia-notifications", async () => {
+      await request(app)
+        .post("/read-states/ack-all")
+        .set("Authorization", `Bearer ${signToken("lector")}`);
+
+      expect(lastNotificationsRequest.url).toBe("/read-states/ack-all");
+    });
+
+    it.each([
+      ["sin token", undefined],
+      ["con token inválido", "Bearer basura"],
+      ["con refresh token", `Bearer ${jwt.sign({ sub: "x", rol: "user", type: "refresh" }, "test-secret")}`],
+    ])("%s responde 401 y no llega a discordia-notifications", async (_name, authorization) => {
+      const before = notificationsRequestCount;
+      const req = request(app).get("/read-states").set("x-user-id", "usuario-suplantado");
+      if (authorization) req.set("Authorization", authorization);
+
+      const res = await req;
+
+      expect(res.status).toBe(401);
+      expect(notificationsRequestCount).toBe(before);
+    });
   });
 
   it("GET /servers/me llega a discordia-servers con el path completo", async () => {
