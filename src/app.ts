@@ -4,7 +4,14 @@ import { authenticate, requireStaff } from "./middleware/authenticate";
 import { rateLimit } from "./middleware/rateLimiter";
 import { injectUserId } from "./middleware/injectUserId";
 import { checkRevocation } from "./middleware/revocation";
-import { attachTraceId, usersProxy, mediaProxy, serversProxy, messagingProxy } from "./routes/proxy";
+import {
+  attachTraceId,
+  usersProxy,
+  mediaProxy,
+  serversProxy,
+  messagingProxy,
+  notificationsProxy,
+} from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
 
@@ -44,6 +51,7 @@ app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
+app.use("/read-states", injectUserId, notificationsProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
 app.get("/admin/ping", requireStaff, (_req, res) => {
