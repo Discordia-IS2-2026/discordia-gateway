@@ -115,6 +115,16 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
     expect(received).toBeNull();
   });
 
+  it('rejects the retired server socket route; orders now connect directly to RabbitMQ', async () => {
+    expect(await tryUpgrade(`/servers/socket.io/?serverId=s1&token=${signToken()}`)).toBe(404);
+    expect(received).toBeNull();
+  });
+
+  it('rejects unauthenticated upgrades before forwarding', async () => {
+    expect(await tryUpgrade('/servers/socket.io/?serverId=s1')).toBe(401);
+    expect(received).toBeNull();
+  });
+
   it("rechaza con 401 un token inválido", async () => {
     expect(await tryUpgrade("/socket.io/?channelId=c1&token=basura")).toBe(401);
     expect(received).toBeNull();
@@ -230,9 +240,14 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
       expect(notificationsReceived).toHaveLength(0);
     });
 
-    it("un path que solo se parece al de notifications no va a notifications", async () => {
-      expect(await tryUpgrade(`/notifications/socket.io-x/?token=${signToken()}`)).toBe(101);
-      expect(received?.url).toBe("/notifications/socket.io-x/");
+    it.each([
+      "/notifications/socket.io-x/",
+      "/notifications/socket.io/extra",
+      "/socket.io-x/",
+    ])("rechaza con 404 el path no soportado %s sin reenviarlo", async (path) => {
+      expect(await tryUpgrade(`${path}?token=${signToken()}`)).toBe(404);
+      expect(received).toBeNull();
+      expect(allReceived).toHaveLength(0);
       expect(notificationsReceived).toHaveLength(0);
     });
 
