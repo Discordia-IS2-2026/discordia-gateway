@@ -240,9 +240,14 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
       expect(notificationsReceived).toHaveLength(0);
     });
 
-    it("un path que solo se parece al de notifications no va a notifications", async () => {
-      expect(await tryUpgrade(`/notifications/socket.io-x/?token=${signToken()}`)).toBe(101);
-      expect(received?.url).toBe("/notifications/socket.io-x/");
+    it.each([
+      "/notifications/socket.io-x/",
+      "/notifications/socket.io/extra",
+      "/socket.io-x/",
+    ])("rechaza con 404 el path no soportado %s sin reenviarlo", async (path) => {
+      expect(await tryUpgrade(`${path}?token=${signToken()}`)).toBe(404);
+      expect(received).toBeNull();
+      expect(allReceived).toHaveLength(0);
       expect(notificationsReceived).toHaveLength(0);
     });
 

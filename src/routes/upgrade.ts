@@ -43,8 +43,8 @@ async function verifyAccessToken(token: string): Promise<string | null> {
   }
 }
 
-// El Socket.IO de discordia-notifications usa su propio path; todo lo demas
-// (incluido el /socket.io por defecto) sigue yendo a discordia-messaging.
+// Las rutas permitidas se validan antes de elegir el proxy: el Socket.IO de
+// notifications usa su propio path y /socket.io va a messaging.
 const NOTIFICATIONS_SOCKET_PATH = /^\/notifications\/socket\.io(\/|\?|$)/;
 
 function upgradeTarget(url: string | undefined) {
