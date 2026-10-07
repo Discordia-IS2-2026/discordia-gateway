@@ -3,7 +3,7 @@ import { Duplex } from "stream";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
 import { isTokenRevoked } from "../middleware/revocation";
-import { messagingProxy, serversProxy } from "./proxy";
+import { messagingProxy } from "./proxy";
 
 // Los eventos "upgrade" no pasan por los middlewares de Express, asi que
 // el WebSocket necesita su propia autenticacion. Un navegador no puede
@@ -59,9 +59,9 @@ export async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: 
   // Pisa cualquier x-user-id que haya mandado el cliente (mismo criterio que injectUserId).
   req.headers["x-user-id"] = userId;
   const path = new URL(req.url ?? "/", "http://gateway").pathname;
-  const proxy =
-    path === "/servers/socket.io" || path === "/servers/socket.io/"
-      ? serversProxy
-      : messagingProxy;
-  proxy.upgrade?.(req as never, socket as never, head);
+  if (path !== "/socket.io" && path !== "/socket.io/") {
+    socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    return;
+  }
+  messagingProxy.upgrade?.(req as never, socket as never, head);
 }

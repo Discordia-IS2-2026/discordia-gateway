@@ -29,14 +29,11 @@ function signToken(overrides: Record<string, unknown> = {}) {
 describe("WebSocket upgrade hacia discordia-messaging", () => {
   let gateway: http.Server;
   let messaging: http.Server;
-  let servers: http.Server;
-  let serversReceived: { url?: string; headers?: http.IncomingHttpHeaders } | null = null;
   let received: { url?: string; headers?: http.IncomingHttpHeaders } | null = null;
   let allReceived: http.IncomingHttpHeaders[] = [];
 
   beforeAll(async () => {
     process.env.MESSAGING_SERVICE_URL = `http://localhost:${MESSAGING_PORT}`;
-    process.env.SERVERS_SERVICE_URL = `http://localhost:${MESSAGING_PORT + 1}`;
     const { handleUpgrade } = await import("../src/routes/upgrade");
     const { app } = await import("../src/app");
 
@@ -53,12 +50,6 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
       socket.end();
     });
     await new Promise<void>((resolve) => messaging.listen(MESSAGING_PORT, resolve));
-    servers = http.createServer((_req, res) => res.end('{}'));
-    servers.on('upgrade', (req, socket) => {
-      serversReceived = { url: req.url, headers: req.headers };
-      socket.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
-    });
-    await new Promise<void>((resolve) => servers.listen(MESSAGING_PORT + 1, resolve));
 
     gateway = http.createServer(app);
     gateway.on("upgrade", (req, socket, head) => {
@@ -70,7 +61,6 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
   afterAll(async () => {
     await new Promise((resolve) => gateway.close(resolve));
     await new Promise((resolve) => messaging.close(resolve));
-    await new Promise((resolve) => servers.close(resolve));
   });
 
   const lastUpstream = () => received;
@@ -78,7 +68,6 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
   beforeEach(() => {
     received = null;
     allReceived = [];
-    serversReceived = null;
     redisMock.get.mockResolvedValue(null);
   });
 
@@ -107,16 +96,14 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
     expect(received).toBeNull();
   });
 
-  it('routes order subscriptions to servers with verified identity and strips the query token', async () => {
-    expect(await tryUpgrade(`/servers/socket.io/?serverId=s1&EIO=4&token=${signToken()}`)).toBe(101);
-    expect(serversReceived?.url).toBe('/servers/socket.io/?serverId=s1&EIO=4');
-    expect(serversReceived?.headers?.['x-user-id']).toBe('user-ws-1');
+  it('rejects the retired server socket route; orders now connect directly to RabbitMQ', async () => {
+    expect(await tryUpgrade(`/servers/socket.io/?serverId=s1&token=${signToken()}`)).toBe(404);
     expect(received).toBeNull();
   });
 
-  it('rejects unauthenticated order subscriptions before reaching servers', async () => {
+  it('rejects unauthenticated upgrades before forwarding', async () => {
     expect(await tryUpgrade('/servers/socket.io/?serverId=s1')).toBe(401);
-    expect(serversReceived).toBeNull();
+    expect(received).toBeNull();
   });
 
   it("rechaza con 401 un token inválido", async () => {
