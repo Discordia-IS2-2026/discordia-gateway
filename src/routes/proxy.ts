@@ -26,7 +26,7 @@ export const mediaProxy = createProxyMiddleware({
 export const serversProxy = createProxyMiddleware({
   target: config.services.servers,
   changeOrigin: true,
-  pathRewrite: (_path, req) => (req as Request).originalUrl,
+  pathRewrite: (path, req) => (req as Request).originalUrl ?? path,
 });
 
 /* Sin `ws: true` a proposito: con esa opcion http-proxy-middleware se engancha
