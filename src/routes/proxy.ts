@@ -38,3 +38,11 @@ export const messagingProxy = createProxyMiddleware({
   changeOrigin: true,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });
+
+// Tambien sin `ws: true`, por el mismo motivo: su WebSocket
+// (/notifications/socket.io) lo autentica y lo rutea routes/upgrade.ts.
+export const notificationsProxy = createProxyMiddleware({
+  target: config.services.notifications,
+  changeOrigin: true,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});

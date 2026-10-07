@@ -9,6 +9,7 @@ export const config = {
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",
     servers: process.env.SERVERS_SERVICE_URL ?? "http://localhost:4020",
     messaging: process.env.MESSAGING_SERVICE_URL ?? "http://localhost:4030",
+    notifications: process.env.NOTIFICATIONS_SERVICE_URL ?? "http://localhost:4040",
   },
 
   corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS ?? "http://localhost:5173,http://localhost:5174")
