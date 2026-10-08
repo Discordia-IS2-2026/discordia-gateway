@@ -237,6 +237,37 @@ describe("discordia-gateway - app end-to-end", () => {
     });
   });
 
+  describe("GET /admin/users (listado de usuarios para staff)", () => {
+    it("con rol staff proxea a discordia-users con el path y los query params completos", async () => {
+      const token = signToken("staff");
+
+      const res = await request(app)
+        .get("/admin/users?q=ana&status=active&limit=50")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(lastUsersRequest.url).toBe("/admin/users?q=ana&status=active&limit=50");
+    });
+
+    it("bloquea con 403 al rol user antes de llegar al servicio", async () => {
+      const token = signToken("user");
+
+      const res = await request(app)
+        .get("/admin/users")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(403);
+      expect(lastUsersRequest.url).toBeUndefined();
+    });
+
+    it("sin token responde 401", async () => {
+      const res = await request(app).get("/admin/users");
+
+      expect(res.status).toBe(401);
+      expect(lastUsersRequest.url).toBeUndefined();
+    });
+  });
+
   describe("CORS (bug real: discordia-backoffice le pega directo al Gateway, a diferencia de discordia-web que pasa por el proxy de Vite)", () => {
     it("responde el preflight OPTIONS de un origen permitido sin 405", async () => {
       const res = await request(app)
