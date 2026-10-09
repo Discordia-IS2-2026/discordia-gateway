@@ -57,3 +57,7 @@ app.use("/read-states", injectUserId, notificationsProxy);
 app.get("/admin/ping", requireStaff, (_req, res) => {
   res.json({ ok: true });
 });
+
+// Endpoints de staff (listado de usuarios, etc.): mismo requireStaff y
+// se reenvian a discordia-users con el path completo.
+app.use("/admin", requireStaff, usersProxy);
