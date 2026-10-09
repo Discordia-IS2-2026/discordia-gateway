@@ -51,6 +51,8 @@ app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
+app.use("/direct-messages", injectUserId, messagingProxy);
+app.use("/direct-conversations", injectUserId, messagingProxy);
 app.use("/read-states", injectUserId, notificationsProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.

@@ -32,7 +32,7 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
   } = {};
   let notificationsRequestCount = 0;
   let lastServersRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
-  let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
+  let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders; method?: string; body?: string } = {};
   let serversRequestCount = 0;
 
   beforeAll((done) => {
@@ -43,9 +43,13 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
       res.end(JSON.stringify({ pathRecibido: req.url }));
     });
     messagingServer = http.createServer((req, res) => {
-      lastMessagingRequest = { url: req.url, headers: req.headers };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ pathRecibido: req.url }));
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        lastMessagingRequest = { url: req.url, headers: req.headers, method: req.method, body };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ pathRecibido: req.url }));
+      });
     });
 
     notificationsServer = http.createServer((req, res) => {
@@ -66,6 +70,32 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
 
   afterAll((done) => {
     serversServer.close(() => messagingServer.close(() => notificationsServer.close(done)));
+  });
+
+  describe("mensajes directos hacia discordia-messaging", () => {
+    it.each([
+      ["post", "/direct-messages"],
+      ["get", "/direct-conversations?limit=10"],
+      ["get", "/direct-conversations/conversation/messages"],
+      ["post", "/direct-conversations/conversation/messages"],
+      ["patch", "/direct-conversations/conversation/messages/message"],
+      ["delete", "/direct-conversations/conversation/messages/message"],
+      ["put", "/direct-conversations/conversation/messages/message/reactions/ok"],
+    ] as const)("%s %s preserves method, path and authenticated identity", async (method, path) => {
+      const res = await request(app)[method](path)
+        .set("Authorization", `Bearer ${signToken("direct-user")}`)
+        .set("x-user-id", "forged-user")
+        .send({ content: "hola", recipientId: "recipient", clientMsgId: "send-1" });
+      expect(res.status).toBe(200);
+      expect(lastMessagingRequest.url).toBe(path);
+      expect(lastMessagingRequest.method).toBe(method.toUpperCase());
+      expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("direct-user");
+      expect(JSON.parse(lastMessagingRequest.body!)).toEqual({ content: "hola", recipientId: "recipient", clientMsgId: "send-1" });
+    });
+    it.each(["/direct-messages", "/direct-conversations"])("%s requires authentication", async (path) => {
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set("Authorization", "Bearer invalid")).status).toBe(401);
+    });
   });
 
   describe("/read-states hacia discordia-notifications", () => {
