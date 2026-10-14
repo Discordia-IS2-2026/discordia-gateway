@@ -3,6 +3,7 @@ import cors from "cors";
 import { authenticate, requireStaff } from "./middleware/authenticate";
 import { rateLimit } from "./middleware/rateLimiter";
 import { injectUserId } from "./middleware/injectUserId";
+import { injectUserRole } from "./middleware/injectUserRole";
 import { checkRevocation } from "./middleware/revocation";
 import { attachTraceId, usersProxy, mediaProxy, serversProxy, messagingProxy } from "./routes/proxy";
 import { healthRouter } from "./health";
@@ -33,6 +34,7 @@ app.use(
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);
 app.use(checkRevocation);
+app.use(injectUserRole);
 
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
@@ -44,6 +46,7 @@ app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
+app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
 app.get("/admin/ping", requireStaff, (_req, res) => {
