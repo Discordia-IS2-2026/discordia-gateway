@@ -5,7 +5,14 @@ import { rateLimit } from "./middleware/rateLimiter";
 import { injectUserId } from "./middleware/injectUserId";
 import { injectUserRole } from "./middleware/injectUserRole";
 import { checkRevocation } from "./middleware/revocation";
-import { attachTraceId, usersProxy, mediaProxy, serversProxy, messagingProxy } from "./routes/proxy";
+import {
+  attachTraceId,
+  usersProxy,
+  mediaProxy,
+  serversProxy,
+  messagingProxy,
+  notificationsProxy,
+} from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
 
@@ -47,8 +54,13 @@ app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
 app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
+app.use("/read-states", injectUserId, notificationsProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
 app.get("/admin/ping", requireStaff, (_req, res) => {
   res.json({ ok: true });
 });
+
+// Endpoints de staff (listado de usuarios, etc.): mismo requireStaff y
+// se reenvian a discordia-users con el path completo.
+app.use("/admin", requireStaff, usersProxy);

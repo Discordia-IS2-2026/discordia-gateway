@@ -26,7 +26,7 @@ export const mediaProxy = createProxyMiddleware({
 export const serversProxy = createProxyMiddleware({
   target: config.services.servers,
   changeOrigin: true,
-  pathRewrite: (_path, req) => (req as Request).originalUrl,
+  pathRewrite: (path, req) => (req as Request).originalUrl ?? path,
 });
 
 /* Sin `ws: true` a proposito: con esa opcion http-proxy-middleware se engancha
@@ -35,6 +35,14 @@ autenticar (y deja como no-op a proxy.upgrade). El upgrade lo maneja
 routes/upgrade.ts, que valida el JWT antes de llamar a messagingProxy.upgrade. */
 export const messagingProxy = createProxyMiddleware({
   target: config.services.messaging,
+  changeOrigin: true,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});
+
+// Tambien sin `ws: true`, por el mismo motivo: su WebSocket
+// (/notifications/socket.io) lo autentica y lo rutea routes/upgrade.ts.
+export const notificationsProxy = createProxyMiddleware({
+  target: config.services.notifications,
   changeOrigin: true,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });

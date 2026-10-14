@@ -3,7 +3,7 @@ import { Duplex } from "stream";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
 import { isTokenRevoked } from "../middleware/revocation";
-import { messagingProxy } from "./proxy";
+import { messagingProxy, notificationsProxy } from "./proxy";
 
 // Los eventos "upgrade" no pasan por los middlewares de Express, asi que
 // el WebSocket necesita su propia autenticacion. Un navegador no puede
@@ -14,7 +14,7 @@ function extractToken(req: IncomingMessage): string | undefined {
   const url = new URL(req.url ?? "/", "http://gateway");
   const queryToken = url.searchParams.get("token");
 
-  // El JWT no tiene por que llegar a discordia-messaging ni a sus logs.
+  // Quita el JWT de la URL antes de reenviar el upgrade al servicio.
   if (queryToken !== null) {
     url.searchParams.delete("token");
     req.url = url.pathname + url.search;
@@ -43,6 +43,14 @@ async function verifyAccessToken(token: string): Promise<string | null> {
   }
 }
 
+// Las rutas permitidas se validan antes de elegir el proxy: el Socket.IO de
+// notifications usa su propio path y /socket.io va a messaging.
+const NOTIFICATIONS_SOCKET_PATH = /^\/notifications\/socket\.io(\/|\?|$)/;
+
+function upgradeTarget(url: string | undefined) {
+  return NOTIFICATIONS_SOCKET_PATH.test(url ?? "") ? notificationsProxy : messagingProxy;
+}
+
 function reject(socket: Duplex): void {
   socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
   socket.destroy();
@@ -58,5 +66,18 @@ export async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: 
 
   // Pisa cualquier x-user-id que haya mandado el cliente (mismo criterio que injectUserId).
   req.headers["x-user-id"] = userId;
-  messagingProxy.upgrade?.(req as never, socket as never, head);
+  const path = new URL(req.url ?? "/", "http://gateway").pathname;
+  const isMessaging = path === "/socket.io" || path === "/socket.io/";
+  const isNotifications =
+    path === "/notifications/socket.io" ||
+    path === "/notifications/socket.io/";
+
+  if (!isMessaging && !isNotifications) {
+    socket.end(
+      "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    );
+    return;
+  }
+
+  upgradeTarget(req.url).upgrade?.(req as never, socket as never, head);
 }
