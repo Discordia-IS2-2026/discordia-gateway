@@ -16,7 +16,8 @@ export const config = {
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",
     servers: process.env.SERVERS_SERVICE_URL ?? "http://localhost:4020",
     messaging: process.env.MESSAGING_SERVICE_URL ?? "http://localhost:4030",
-    voice: process.env.VOICE_SERVICE_URL ?? "http://localhost:4040",
+    notifications: process.env.NOTIFICATIONS_SERVICE_URL ?? "http://localhost:4040",
+    voice: process.env.VOICE_SERVICE_URL ?? "http://localhost:4041",
   },
 
   // Detras del balanceador de un PaaS, req.ip seria la IP del PROXY: el rate limit por

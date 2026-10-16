@@ -3,16 +3,7 @@ import { Duplex } from "stream";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
 import { isTokenRevoked } from "../middleware/revocation";
-import { messagingProxy, voiceProxy } from "./proxy";
-
-// Path del socket de presencia de voz (Socket.IO de discordia-voice). El resto de
-// los upgrades son del socket de mensajeria (/socket.io).
-export const VOICE_SOCKET_PATH = "/voice-socket";
-
-function proxyFor(req: IncomingMessage) {
-  const { pathname } = new URL(req.url ?? "/", "http://gateway");
-  return pathname === VOICE_SOCKET_PATH || pathname.startsWith(`${VOICE_SOCKET_PATH}/`) ? voiceProxy : messagingProxy;
-}
+import { messagingProxy, notificationsProxy, voiceProxy } from "./proxy";
 
 // Los eventos "upgrade" no pasan por los middlewares de Express, asi que
 // el WebSocket necesita su propia autenticacion. Un navegador no puede
@@ -23,7 +14,7 @@ function extractToken(req: IncomingMessage): string | undefined {
   const url = new URL(req.url ?? "/", "http://gateway");
   const queryToken = url.searchParams.get("token");
 
-  // El JWT no tiene por que llegar a discordia-messaging ni a sus logs.
+  // Quita el JWT de la URL antes de reenviar el upgrade al servicio.
   if (queryToken !== null) {
     url.searchParams.delete("token");
     req.url = url.pathname + url.search;
@@ -52,6 +43,19 @@ async function verifyAccessToken(token: string): Promise<string | null> {
   }
 }
 
+// Path del socket de presencia de voz (Socket.IO de discordia-voice).
+export const VOICE_SOCKET_PATH = "/voice-socket";
+
+// Las rutas permitidas se validan antes de elegir el proxy: cada Socket.IO tiene
+// su propio path (/socket.io -> messaging, /notifications/socket.io ->
+// notifications, /voice-socket -> voice).
+function upgradeTarget(path: string) {
+  if (path === VOICE_SOCKET_PATH || path === `${VOICE_SOCKET_PATH}/`) return voiceProxy;
+  if (path === "/notifications/socket.io" || path === "/notifications/socket.io/") return notificationsProxy;
+  if (path === "/socket.io" || path === "/socket.io/") return messagingProxy;
+  return null;
+}
+
 function reject(socket: Duplex): void {
   socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
   socket.destroy();
@@ -67,5 +71,15 @@ export async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: 
 
   // Pisa cualquier x-user-id que haya mandado el cliente (mismo criterio que injectUserId).
   req.headers["x-user-id"] = userId;
-  proxyFor(req).upgrade?.(req as never, socket as never, head);
+  const path = new URL(req.url ?? "/", "http://gateway").pathname;
+  const target = upgradeTarget(path);
+
+  if (!target) {
+    socket.end(
+      "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    );
+    return;
+  }
+
+  target.upgrade?.(req as never, socket as never, head);
 }
