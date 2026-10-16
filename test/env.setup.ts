@@ -5,3 +5,5 @@ process.env.MEDIA_SERVICE_URL = "http://localhost:34568";
 process.env.SERVERS_SERVICE_URL = "http://localhost:34569";
 process.env.MESSAGING_SERVICE_URL = "http://localhost:34570";
 process.env.NOTIFICATIONS_SERVICE_URL = "http://localhost:34572";
+process.env.VOICE_SERVICE_URL = "http://localhost:34574";
+process.env.INTERNAL_SERVICE_TOKEN = "test-internal-token";

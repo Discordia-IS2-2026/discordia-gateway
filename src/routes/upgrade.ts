@@ -3,7 +3,7 @@ import { Duplex } from "stream";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
 import { isTokenRevoked } from "../middleware/revocation";
-import { messagingProxy, notificationsProxy } from "./proxy";
+import { messagingProxy, notificationsProxy, voiceProxy } from "./proxy";
 
 // Los eventos "upgrade" no pasan por los middlewares de Express, asi que
 // el WebSocket necesita su propia autenticacion. Un navegador no puede
@@ -43,12 +43,17 @@ async function verifyAccessToken(token: string): Promise<string | null> {
   }
 }
 
-// Las rutas permitidas se validan antes de elegir el proxy: el Socket.IO de
-// notifications usa su propio path y /socket.io va a messaging.
-const NOTIFICATIONS_SOCKET_PATH = /^\/notifications\/socket\.io(\/|\?|$)/;
+// Path del socket de presencia de voz (Socket.IO de discordia-voice).
+export const VOICE_SOCKET_PATH = "/voice-socket";
 
-function upgradeTarget(url: string | undefined) {
-  return NOTIFICATIONS_SOCKET_PATH.test(url ?? "") ? notificationsProxy : messagingProxy;
+// Las rutas permitidas se validan antes de elegir el proxy: cada Socket.IO tiene
+// su propio path (/socket.io -> messaging, /notifications/socket.io ->
+// notifications, /voice-socket -> voice).
+function upgradeTarget(path: string) {
+  if (path === VOICE_SOCKET_PATH || path === `${VOICE_SOCKET_PATH}/`) return voiceProxy;
+  if (path === "/notifications/socket.io" || path === "/notifications/socket.io/") return notificationsProxy;
+  if (path === "/socket.io" || path === "/socket.io/") return messagingProxy;
+  return null;
 }
 
 function reject(socket: Duplex): void {
@@ -67,17 +72,14 @@ export async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: 
   // Pisa cualquier x-user-id que haya mandado el cliente (mismo criterio que injectUserId).
   req.headers["x-user-id"] = userId;
   const path = new URL(req.url ?? "/", "http://gateway").pathname;
-  const isMessaging = path === "/socket.io" || path === "/socket.io/";
-  const isNotifications =
-    path === "/notifications/socket.io" ||
-    path === "/notifications/socket.io/";
+  const target = upgradeTarget(path);
 
-  if (!isMessaging && !isNotifications) {
+  if (!target) {
     socket.end(
       "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
     );
     return;
   }
 
-  upgradeTarget(req.url).upgrade?.(req as never, socket as never, head);
+  target.upgrade?.(req as never, socket as never, head);
 }

@@ -247,4 +247,64 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
       expect(lastServersRequest.headers?.["x-user-id"]).toBe("otro-usuario");
     });
   });
+
+  describe("injectUserRole -- rol de plataforma hacia los servicios", () => {
+    it("un staff en /staff/servers llega a discordia-servers con x-user-role staff y el path completo", async () => {
+      const token = signToken("staff-real", "staff");
+
+      const res = await request(app)
+        .get("/staff/servers?q=demo&limit=10")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.url).toBe("/staff/servers?q=demo&limit=10");
+      expect(lastServersRequest.headers?.["x-user-role"]).toBe("staff");
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("staff-real");
+    });
+
+    it("un usuario comun en /staff/servers recibe 403 y no llega a discordia-servers", async () => {
+      const token = signToken("usuario-comun");
+      const requestCountBefore = serversRequestCount;
+
+      const res = await request(app)
+        .get("/staff/servers")
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-user-role", "staff"); // intento de spoofing
+
+      expect(res.status).toBe(403);
+      expect(serversRequestCount).toBe(requestCountBefore);
+    });
+
+    it("/staff/servers sin token responde 401 y no llega a discordia-servers", async () => {
+      const requestCountBefore = serversRequestCount;
+
+      const res = await request(app).get("/staff/servers");
+
+      expect(res.status).toBe(401);
+      expect(serversRequestCount).toBe(requestCountBefore);
+    });
+
+    it("pisa un x-user-role staff mandado a mano por un usuario comun en /servers", async () => {
+      const token = signToken("usuario-comun");
+
+      await request(app)
+        .get("/servers/me")
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-user-role", "staff"); // intento de spoofing
+
+      expect(lastServersRequest.url).toBe("/servers/me");
+      expect(lastServersRequest.headers?.["x-user-role"]).toBe("user");
+    });
+
+    it("tambien llega el rol real a discordia-messaging", async () => {
+      const token = signToken("usuario-comun");
+
+      await request(app)
+        .get("/channels/11111111-1111-1111-1111-111111111111/messages")
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-user-role", "staff");
+
+      expect(lastMessagingRequest.headers?.["x-user-role"]).toBe("user");
+    });
+  });
 });
