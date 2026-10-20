@@ -198,6 +198,44 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     });
   });
 
+  describe("/push hacia discordia-notifications", () => {
+    beforeEach(() => {
+      lastNotificationsRequest = {};
+    });
+
+    it.each([
+      ["get", "/push/vapid-public-key", undefined],
+      ["post", "/push/subscriptions", { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "a", auth: "b" } }],
+      ["delete", "/push/subscriptions", { endpoint: "https://fcm.googleapis.com/fcm/send/x" }],
+      ["get", "/push/preferences", undefined],
+      ["put", "/push/preferences", { enabled: false }],
+    ] as const)("%s %s reenvía método, path, body y el x-user-id del JWT", async (method, path, body) => {
+      const req = request(app)[method](path)
+        .set("Authorization", `Bearer ${signToken("suscriptor")}`)
+        .set("x-user-id", "usuario-suplantado");
+      const res = await (body ? req.send(body) : req);
+
+      expect(res.status).toBe(200);
+      expect(lastNotificationsRequest.method).toBe(method.toUpperCase());
+      expect(lastNotificationsRequest.url).toBe(path);
+      expect(lastNotificationsRequest.headers?.["x-user-id"]).toBe("suscriptor");
+      if (body) expect(JSON.parse(lastNotificationsRequest.body ?? "")).toEqual(body);
+    });
+
+    it.each([
+      ["sin token", undefined],
+      ["con token inválido", "Bearer basura"],
+      ["con refresh token", `Bearer ${jwt.sign({ sub: "x", rol: "user", type: "refresh" }, "test-secret")}`],
+    ])("GET /push/vapid-public-key %s responde 401 y no llega a discordia-notifications", async (_name, authorization) => {
+      const before = notificationsRequestCount;
+      const req = request(app).get("/push/vapid-public-key");
+      if (authorization) req.set("Authorization", authorization);
+
+      expect((await req).status).toBe(401);
+      expect(notificationsRequestCount).toBe(before);
+    });
+  });
+
   it("GET /servers/me llega a discordia-servers con el path completo", async () => {
     const token = signToken("user-abc");
 
