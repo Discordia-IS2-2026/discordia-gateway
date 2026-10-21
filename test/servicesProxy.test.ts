@@ -31,16 +31,25 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     body?: string;
   } = {};
   let notificationsRequestCount = 0;
-  let lastServersRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
+  let lastServersRequest: {
+    url?: string;
+    headers?: http.IncomingHttpHeaders;
+    method?: string;
+    body?: string;
+  } = {};
   let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders; method?: string; body?: string } = {};
   let serversRequestCount = 0;
 
   beforeAll((done) => {
     serversServer = http.createServer((req, res) => {
       serversRequestCount += 1;
-      lastServersRequest = { url: req.url, headers: req.headers };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ pathRecibido: req.url }));
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        lastServersRequest = { url: req.url, headers: req.headers, method: req.method, body };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ pathRecibido: req.url }));
+      });
     });
     messagingServer = http.createServer((req, res) => {
       let body = "";
@@ -152,6 +161,49 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
 
       expect(res.status).toBe(401);
       expect(notificationsRequestCount).toBe(before);
+    });
+  });
+
+  describe("DELETE /staff/servers/:id hacia discordia-servers (eliminar servidor)", () => {
+    const serverId = "11111111-1111-4111-8111-111111111111";
+    const body = { reason: "Incumple los términos", confirmationName: "Club" };
+
+    it("con rol staff llega con método, path, body y Authorization intactos", async () => {
+      const token = signToken("staff-1", "staff");
+
+      const res = await request(app)
+        .delete(`/staff/servers/${serverId}`)
+        .set("Authorization", `Bearer ${token}`)
+        .send(body);
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.method).toBe("DELETE");
+      expect(lastServersRequest.url).toBe(`/staff/servers/${serverId}`);
+      expect(JSON.parse(lastServersRequest.body ?? "{}")).toEqual(body);
+      // servers verifica el JWT por su cuenta: tiene que recibirlo intacto.
+      expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    });
+
+    it("CA2: un usuario sin rol staff recibe 403 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app)
+        .delete(`/staff/servers/${serverId}`)
+        .set("Authorization", `Bearer ${signToken("owner-1", "user")}`)
+        .set("x-user-role", "staff") // intento de spoofing
+        .send(body);
+
+      expect(res.status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+    });
+
+    it("CA2: sin token responde 401 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app).delete(`/staff/servers/${serverId}`).send(body);
+
+      expect(res.status).toBe(401);
+      expect(serversRequestCount).toBe(before);
     });
   });
 
