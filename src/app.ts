@@ -57,6 +57,9 @@ app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
 app.use("/direct-messages", injectUserId, messagingProxy);
 app.use("/direct-conversations", injectUserId, messagingProxy);
+// Backoffice: listado, suspensión y reactivación de servidores. requireStaff es la
+// primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
+// reenvía tal cual) y el rol, sin depender de headers inyectados.
 app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
 app.use("/read-states", injectUserId, notificationsProxy);
 // Push (suscripciones, preferencias y clave VAPID): misma autenticación que /read-states.

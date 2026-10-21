@@ -155,6 +155,49 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     });
   });
 
+  describe("/staff/servers hacia discordia-servers (suspender servidor)", () => {
+    const serverId = "11111111-1111-4111-8111-111111111111";
+
+    it.each([
+      ["GET", "/staff/servers?q=club&status=suspended&limit=25"],
+      ["POST", `/staff/servers/${serverId}/suspend`],
+      ["POST", `/staff/servers/${serverId}/reactivate`],
+      ["GET", `/staff/servers/${serverId}/suspensions`],
+    ])("%s %s con rol staff llega con el path completo y el Authorization original", async (method, path) => {
+      const token = signToken("staff-1", "staff");
+      const req = method === "GET" ? request(app).get(path) : request(app).post(path);
+
+      const res = await req.set("Authorization", `Bearer ${token}`).send({ reason: "denuncia" });
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.url).toBe(path);
+      // servers verifica el JWT por su cuenta: tiene que recibirlo intacto.
+      expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    });
+
+    it("un usuario sin rol staff recibe 403 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app)
+        .post(`/staff/servers/${serverId}/suspend`)
+        .set("Authorization", `Bearer ${signToken("user-1", "user")}`)
+        .set("x-user-role", "staff")
+        .send({ reason: "denuncia" });
+
+      expect(res.status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+    });
+
+    it("sin token responde 401 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app).post(`/staff/servers/${serverId}/reactivate`);
+
+      expect(res.status).toBe(401);
+      expect(serversRequestCount).toBe(before);
+    });
+  });
+
   describe("/push hacia discordia-notifications", () => {
     beforeEach(() => {
       lastNotificationsRequest = {};
