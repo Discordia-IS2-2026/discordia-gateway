@@ -2,6 +2,9 @@ import { createProxyMiddleware } from "http-proxy-middleware";
 import { randomUUID } from "crypto";
 import { Request, Response, NextFunction } from "express";
 import { config } from "../config";
+// Header opcional de servicio-a-servicio (ver config.internalServiceToken)
+const internalHeaders = config.internalServiceToken ? { "x-internal-token": config.internalServiceToken } : undefined;
+
 // Genera (o reusa) el trace-id y lo propaga como header hacia el servicio
 // destino, para poder seguir una operación de punta a punta en los logs.
 export function attachTraceId(req: Request, res: Response, next: NextFunction) {
@@ -14,19 +17,22 @@ export function attachTraceId(req: Request, res: Response, next: NextFunction) {
 export const usersProxy = createProxyMiddleware({
   target: config.services.users,
   changeOrigin: true,
+  headers: internalHeaders,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });
 
 export const mediaProxy = createProxyMiddleware({
   target: config.services.media,
   changeOrigin: true,
+  headers: internalHeaders,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });
 
 export const serversProxy = createProxyMiddleware({
   target: config.services.servers,
   changeOrigin: true,
-  pathRewrite: (_path, req) => (req as Request).originalUrl,
+  headers: internalHeaders,
+  pathRewrite: (path, req) => (req as Request).originalUrl ?? path,
 });
 
 /* Sin `ws: true` a proposito: con esa opcion http-proxy-middleware se engancha
@@ -36,5 +42,25 @@ routes/upgrade.ts, que valida el JWT antes de llamar a messagingProxy.upgrade. *
 export const messagingProxy = createProxyMiddleware({
   target: config.services.messaging,
   changeOrigin: true,
+  headers: internalHeaders,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});
+
+// Tambien sin `ws: true`, por el mismo motivo: su WebSocket
+// (/notifications/socket.io) lo autentica y lo rutea routes/upgrade.ts.
+export const notificationsProxy = createProxyMiddleware({
+  target: config.services.notifications,
+  changeOrigin: true,
+  headers: internalHeaders,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});
+
+// Voz verifica el JWT por su cuenta (igual que users), por eso no pasa por
+// injectUserId: recibe el Authorization original. El socket de presencia
+// (/voice-socket) se autentica en routes/upgrade.ts, como el de messaging.
+export const voiceProxy = createProxyMiddleware({
+  target: config.services.voice,
+  changeOrigin: true,
+  headers: internalHeaders,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });

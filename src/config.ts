@@ -1,3 +1,10 @@
+function parseTrustProxy(raw: string | undefined): boolean | number | string {
+  if (!raw || raw === "false") return false;
+  if (raw === "true") return true;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  return raw;
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   jwtSecret: process.env.JWT_SECRET ?? (() => {
@@ -9,7 +16,23 @@ export const config = {
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",
     servers: process.env.SERVERS_SERVICE_URL ?? "http://localhost:4020",
     messaging: process.env.MESSAGING_SERVICE_URL ?? "http://localhost:4030",
+    notifications: process.env.NOTIFICATIONS_SERVICE_URL ?? "http://localhost:4040",
+    voice: process.env.VOICE_SERVICE_URL ?? "http://localhost:4041",
   },
+
+  // Detras del balanceador de un PaaS, req.ip seria la IP del PROXY: el rate limit por
+  // IP agruparia a todos los usuarios en un mismo contador. Con trust proxy, Express
+  // toma la IP real de x-forwarded-for.
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+
+  // Si esta definido, el gateway lo manda en x-internal-token a cada servicio. Permite
+  // que los servicios rechacen requests que no vengan del gateway aunque tengan URL
+  // publica
+  internalServiceToken: process.env.INTERNAL_SERVICE_TOKEN || undefined,
+
+  // Debe superar el idle timeout del balanceador, o este reusa una conexion que el
+  // gateway ya cerro y el usuario ve 502 intermitentes.
+  keepAliveTimeoutMs: Number(process.env.KEEP_ALIVE_TIMEOUT_MS ?? 65_000),
 
   corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS ?? "http://localhost:5173,http://localhost:5174")
     .split(",")

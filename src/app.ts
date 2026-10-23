@@ -3,12 +3,22 @@ import cors from "cors";
 import { authenticate, requireStaff } from "./middleware/authenticate";
 import { rateLimit } from "./middleware/rateLimiter";
 import { injectUserId } from "./middleware/injectUserId";
+import { injectUserRole } from "./middleware/injectUserRole";
 import { checkRevocation } from "./middleware/revocation";
-import { attachTraceId, usersProxy, mediaProxy, serversProxy, messagingProxy } from "./routes/proxy";
+import {
+  attachTraceId,
+  usersProxy,
+  mediaProxy,
+  serversProxy,
+  messagingProxy,
+  notificationsProxy,
+  voiceProxy,
+} from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
 
 export const app = express();
+app.set("trust proxy", config.trustProxy);
 
 app.use(
   cors({
@@ -33,6 +43,7 @@ app.use(
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);
 app.use(checkRevocation);
+app.use(injectUserRole);
 
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
@@ -44,6 +55,23 @@ app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
+app.use("/direct-messages", injectUserId, messagingProxy);
+app.use("/direct-conversations", injectUserId, messagingProxy);
+// Backoffice: listado, suspensión y reactivación de servidores. requireStaff es la
+// primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
+// reenvía tal cual) y el rol, sin depender de headers inyectados.
+app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
+app.use("/read-states", injectUserId, notificationsProxy);
+// Push (suscripciones, preferencias y clave VAPID): misma autenticación que /read-states.
+app.use("/push", injectUserId, notificationsProxy);
+
+// Voz. El webhook de LiveKit (/voice/webhooks/*) lo llama el SFU DIRECTO al servicio
+// de voz (se autentica por firma, no por JWT): nunca debe ser alcanzable desde afuera
+// a traves del gateway.
+app.use("/voice/webhooks", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
+app.use("/voice", voiceProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
 app.get("/admin/ping", requireStaff, (_req, res) => {

@@ -214,6 +214,60 @@ describe("discordia-gateway - app end-to-end", () => {
     });
   });
 
+  describe("POST /admin/users/:id/suspend (acción de staff)", () => {
+    it("con rol staff proxea a discordia-users con el path completo", async () => {
+      const token = signToken("staff");
+
+      const res = await request(app)
+        .post("/admin/users/11111111-1111-1111-1111-111111111111/suspend")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ reason: "violó los términos" });
+
+      expect(res.status).toBe(200);
+      expect(lastUsersRequest).toEqual({
+        method: "POST",
+        url: "/admin/users/11111111-1111-1111-1111-111111111111/suspend",
+      });
+    });
+
+    it("bloquea con 403 a un usuario sin rol staff y no llega al servicio (CA3)", async () => {
+      const token = signToken("user");
+
+      const res = await request(app)
+        .post("/admin/users/11111111-1111-1111-1111-111111111111/suspend")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ reason: "violó los términos" });
+
+      expect(res.status).toBe(403);
+      expect(lastUsersRequest).toEqual({});
+    });
+
+    it("sin token responde 401", async () => {
+      const res = await request(app)
+        .post("/admin/users/11111111-1111-1111-1111-111111111111/suspend")
+        .send({ reason: "violó los términos" });
+
+      expect(res.status).toBe(401);
+    });
+  });
+
+  describe("revocación de sesiones (CA2: suspensión)", () => {
+    it("invalida un access token emitido en el mismo segundo que la revocación", async () => {
+      const iat = 1700000000;
+      const token = jwt.sign(
+        { sub: "test-user", rol: "user", type: "access", iat },
+        "test-secret"
+      );
+      redisMock.get.mockResolvedValueOnce(String(iat));
+
+      const res = await request(app)
+        .get("/users/me")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(401);
+    });
+  });
+
   describe("/admin/ping y requireStaff", () => {
     it("permite el acceso con rol staff", async () => {
       const token = signToken("staff");

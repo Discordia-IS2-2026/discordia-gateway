@@ -15,7 +15,7 @@ export async function isTokenRevoked(
 
   try {
     const revokedAt = await redis.get(`password_revoked:${userId}`);
-    return revokedAt !== null && issuedAt < Number(revokedAt);
+    return revokedAt !== null && issuedAt <= Number(revokedAt);
   } catch (err) {
     console.error("isTokenRevoked: Redis no disponible, dejando pasar el request", err);
     return false;

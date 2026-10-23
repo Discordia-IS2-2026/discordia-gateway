@@ -18,9 +18,10 @@ import { createClient } from "redis";
 
 const redisMock = (createClient as unknown as jest.Mock)();
 
-// Puerto propio: servicesProxy.test.ts ya usa 34570 para su messaging falso
-// y Jest corre los archivos de test en paralelo.
+// Puertos propios: servicesProxy.test.ts ya usa 34570 y 34572 para sus
+// servicios falsos y Jest corre los archivos de test en paralelo.
 const MESSAGING_PORT = 34571;
+const NOTIFICATIONS_PORT = 34573;
 
 function signToken(overrides: Record<string, unknown> = {}) {
   return jwt.sign({ sub: "user-ws-1", rol: "user", type: "access", ...overrides }, "test-secret");
@@ -29,11 +30,14 @@ function signToken(overrides: Record<string, unknown> = {}) {
 describe("WebSocket upgrade hacia discordia-messaging", () => {
   let gateway: http.Server;
   let messaging: http.Server;
+  let notifications: http.Server;
   let received: { url?: string; headers?: http.IncomingHttpHeaders } | null = null;
   let allReceived: http.IncomingHttpHeaders[] = [];
+  let notificationsReceived: { url?: string; headers?: http.IncomingHttpHeaders }[] = [];
 
   beforeAll(async () => {
     process.env.MESSAGING_SERVICE_URL = `http://localhost:${MESSAGING_PORT}`;
+    process.env.NOTIFICATIONS_SERVICE_URL = `http://localhost:${NOTIFICATIONS_PORT}`;
     const { handleUpgrade } = await import("../src/routes/upgrade");
     const { app } = await import("../src/app");
 
@@ -51,6 +55,19 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
     });
     await new Promise<void>((resolve) => messaging.listen(MESSAGING_PORT, resolve));
 
+    notifications = http.createServer((_req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+    notifications.on("upgrade", (req, socket) => {
+      notificationsReceived.push({ url: req.url, headers: req.headers });
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+      );
+      socket.end();
+    });
+    await new Promise<void>((resolve) => notifications.listen(NOTIFICATIONS_PORT, resolve));
+
     gateway = http.createServer(app);
     gateway.on("upgrade", (req, socket, head) => {
       handleUpgrade(req, socket, head).catch(() => socket.destroy());
@@ -61,6 +78,7 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
   afterAll(async () => {
     await new Promise((resolve) => gateway.close(resolve));
     await new Promise((resolve) => messaging.close(resolve));
+    await new Promise((resolve) => notifications.close(resolve));
   });
 
   const lastUpstream = () => received;
@@ -68,6 +86,7 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
   beforeEach(() => {
     received = null;
     allReceived = [];
+    notificationsReceived = [];
     redisMock.get.mockResolvedValue(null);
   });
 
@@ -93,6 +112,16 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
 
   it("rechaza con 401 un upgrade sin token y no llega a mensajería", async () => {
     expect(await tryUpgrade("/socket.io/?channelId=c1")).toBe(401);
+    expect(received).toBeNull();
+  });
+
+  it('rejects the retired server socket route; orders now connect directly to RabbitMQ', async () => {
+    expect(await tryUpgrade(`/servers/socket.io/?serverId=s1&token=${signToken()}`)).toBe(404);
+    expect(received).toBeNull();
+  });
+
+  it('rejects unauthenticated upgrades before forwarding', async () => {
+    expect(await tryUpgrade('/servers/socket.io/?serverId=s1')).toBe(401);
     expect(received).toBeNull();
   });
 
@@ -170,5 +199,74 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
     await wait(150);
     expect(allReceived).toHaveLength(1);
     expect(allReceived[0]["x-user-id"]).toBe("user-ws-1");
+  });
+
+  describe("ruteo por path entre messaging y notifications", () => {
+    const NOTIFICATIONS_WS = "/notifications/socket.io/?EIO=4&transport=websocket";
+
+    it("/notifications/socket.io va a notifications con el x-user-id del JWT y sin el token", async () => {
+      const token = signToken();
+
+      const status = await tryUpgrade(`${NOTIFICATIONS_WS}&token=${token}`, {
+        "x-user-id": "intento-de-suplantacion",
+      });
+
+      expect(status).toBe(101);
+      expect(notificationsReceived).toHaveLength(1);
+      expect(notificationsReceived[0].headers?.["x-user-id"]).toBe("user-ws-1");
+      expect(notificationsReceived[0].url).toBe(NOTIFICATIONS_WS);
+      expect(received).toBeNull();
+    });
+
+    it("acepta el token por header Authorization también hacia notifications", async () => {
+      const status = await tryUpgrade(NOTIFICATIONS_WS, {
+        Authorization: `Bearer ${signToken()}`,
+      });
+
+      expect(status).toBe(101);
+      expect(notificationsReceived[0]?.headers?.["x-user-id"]).toBe("user-ws-1");
+      expect(received).toBeNull();
+    });
+
+    it("/notifications/socket.io sin barra final también va a notifications", async () => {
+      expect(await tryUpgrade(`/notifications/socket.io?EIO=4&token=${signToken()}`)).toBe(101);
+      expect(notificationsReceived).toHaveLength(1);
+      expect(received).toBeNull();
+    });
+
+    it("/socket.io sigue yendo a messaging y no a notifications", async () => {
+      expect(await tryUpgrade(`/socket.io/?channelId=c1&token=${signToken()}`)).toBe(101);
+      expect(received?.url).toBe("/socket.io/?channelId=c1");
+      expect(notificationsReceived).toHaveLength(0);
+    });
+
+    it.each([
+      "/notifications/socket.io-x/",
+      "/notifications/socket.io/extra",
+      "/socket.io-x/",
+    ])("rechaza con 404 el path no soportado %s sin reenviarlo", async (path) => {
+      expect(await tryUpgrade(`${path}?token=${signToken()}`)).toBe(404);
+      expect(received).toBeNull();
+      expect(allReceived).toHaveLength(0);
+      expect(notificationsReceived).toHaveLength(0);
+    });
+
+    it.each([
+      ["sin token", () => NOTIFICATIONS_WS],
+      ["con token inválido", () => `${NOTIFICATIONS_WS}&token=basura`],
+      ["con refresh token", () => `${NOTIFICATIONS_WS}&token=${signToken({ type: "refresh" })}`],
+    ])("rechaza con 401 un upgrade a notifications %s", async (_name, path) => {
+      expect(await tryUpgrade(path())).toBe(401);
+      expect(notificationsReceived).toHaveLength(0);
+      expect(received).toBeNull();
+    });
+
+    it("rechaza con 401 un token revocado también hacia notifications", async () => {
+      const iat = Math.floor(Date.now() / 1000) - 60;
+      redisMock.get.mockResolvedValueOnce(String(iat + 30));
+
+      expect(await tryUpgrade(`${NOTIFICATIONS_WS}&token=${signToken({ iat })}`)).toBe(401);
+      expect(notificationsReceived).toHaveLength(0);
+    });
   });
 });

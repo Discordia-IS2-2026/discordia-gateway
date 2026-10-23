@@ -20,31 +20,272 @@ function signToken(sub: string, rol: "user" | "staff" = "user") {
   return jwt.sign({ sub, rol, type: "access" }, "test-secret");
 }
 
-describe("Ruteo hacia discordia-servers y discordia-messaging", () => {
+describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notifications", () => {
   let serversServer: http.Server;
   let messagingServer: http.Server;
-  let lastServersRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
-  let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders } = {};
+  let notificationsServer: http.Server;
+  let lastNotificationsRequest: {
+    method?: string;
+    url?: string;
+    headers?: http.IncomingHttpHeaders;
+    body?: string;
+  } = {};
+  let notificationsRequestCount = 0;
+  let lastServersRequest: {
+    url?: string;
+    headers?: http.IncomingHttpHeaders;
+    method?: string;
+    body?: string;
+  } = {};
+  let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders; method?: string; body?: string } = {};
   let serversRequestCount = 0;
 
   beforeAll((done) => {
     serversServer = http.createServer((req, res) => {
       serversRequestCount += 1;
-      lastServersRequest = { url: req.url, headers: req.headers };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ pathRecibido: req.url }));
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        lastServersRequest = { url: req.url, headers: req.headers, method: req.method, body };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ pathRecibido: req.url }));
+      });
     });
     messagingServer = http.createServer((req, res) => {
-      lastMessagingRequest = { url: req.url, headers: req.headers };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ pathRecibido: req.url }));
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        lastMessagingRequest = { url: req.url, headers: req.headers, method: req.method, body };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ pathRecibido: req.url }));
+      });
     });
 
-    serversServer.listen(34569, () => messagingServer.listen(34570, done));
+    notificationsServer = http.createServer((req, res) => {
+      notificationsRequestCount += 1;
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        lastNotificationsRequest = { method: req.method, url: req.url, headers: req.headers, body };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ servers: [] }));
+      });
+    });
+
+    serversServer.listen(34569, () =>
+      messagingServer.listen(34570, () => notificationsServer.listen(34572, done))
+    );
   });
 
   afterAll((done) => {
-    serversServer.close(() => messagingServer.close(done));
+    serversServer.close(() => messagingServer.close(() => notificationsServer.close(done)));
+  });
+
+  describe("mensajes directos hacia discordia-messaging", () => {
+    it.each([
+      ["post", "/direct-messages"],
+      ["get", "/direct-conversations?limit=10"],
+      ["get", "/direct-conversations/conversation/messages"],
+      ["post", "/direct-conversations/conversation/messages"],
+      ["patch", "/direct-conversations/conversation/messages/message"],
+      ["delete", "/direct-conversations/conversation/messages/message"],
+      ["put", "/direct-conversations/conversation/messages/message/reactions/ok"],
+    ] as const)("%s %s preserves method, path and authenticated identity", async (method, path) => {
+      const res = await request(app)[method](path)
+        .set("Authorization", `Bearer ${signToken("direct-user")}`)
+        .set("x-user-id", "forged-user")
+        .send({ content: "hola", recipientId: "recipient", clientMsgId: "send-1" });
+      expect(res.status).toBe(200);
+      expect(lastMessagingRequest.url).toBe(path);
+      expect(lastMessagingRequest.method).toBe(method.toUpperCase());
+      expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("direct-user");
+      expect(JSON.parse(lastMessagingRequest.body!)).toEqual({ content: "hola", recipientId: "recipient", clientMsgId: "send-1" });
+    });
+    it.each(["/direct-messages", "/direct-conversations"])("%s requires authentication", async (path) => {
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set("Authorization", "Bearer invalid")).status).toBe(401);
+    });
+  });
+
+  describe("/read-states hacia discordia-notifications", () => {
+    beforeEach(() => {
+      lastNotificationsRequest = {};
+    });
+
+    it("GET /read-states llega con el path completo y el x-user-id del JWT", async () => {
+      const res = await request(app)
+        .get("/read-states")
+        .set("Authorization", `Bearer ${signToken("lector")}`)
+        .set("x-user-id", "usuario-suplantado");
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ servers: [] });
+      expect(lastNotificationsRequest.url).toBe("/read-states");
+      expect(lastNotificationsRequest.headers?.["x-user-id"]).toBe("lector");
+    });
+
+    it("POST /read-states/:channelId/ack reenvía método, path y body", async () => {
+      const channelId = "11111111-1111-1111-1111-111111111111";
+      const body = { lastMessageId: "581d3c50-bccb-11f1-8de9-0242ac120002" };
+
+      const res = await request(app)
+        .post(`/read-states/${channelId}/ack`)
+        .set("Authorization", `Bearer ${signToken("lector")}`)
+        .send(body);
+
+      expect(res.status).toBe(200);
+      expect(lastNotificationsRequest.method).toBe("POST");
+      expect(lastNotificationsRequest.url).toBe(`/read-states/${channelId}/ack`);
+      expect(JSON.parse(lastNotificationsRequest.body ?? "")).toEqual(body);
+      expect(lastNotificationsRequest.headers?.["x-user-id"]).toBe("lector");
+    });
+
+    it("POST /read-states/ack-all llega a discordia-notifications", async () => {
+      await request(app)
+        .post("/read-states/ack-all")
+        .set("Authorization", `Bearer ${signToken("lector")}`);
+
+      expect(lastNotificationsRequest.url).toBe("/read-states/ack-all");
+    });
+
+    it.each([
+      ["sin token", undefined],
+      ["con token inválido", "Bearer basura"],
+      ["con refresh token", `Bearer ${jwt.sign({ sub: "x", rol: "user", type: "refresh" }, "test-secret")}`],
+    ])("%s responde 401 y no llega a discordia-notifications", async (_name, authorization) => {
+      const before = notificationsRequestCount;
+      const req = request(app).get("/read-states").set("x-user-id", "usuario-suplantado");
+      if (authorization) req.set("Authorization", authorization);
+
+      const res = await req;
+
+      expect(res.status).toBe(401);
+      expect(notificationsRequestCount).toBe(before);
+    });
+  });
+
+  describe("DELETE /staff/servers/:id hacia discordia-servers (eliminar servidor)", () => {
+    const serverId = "11111111-1111-4111-8111-111111111111";
+    const body = { reason: "Incumple los términos", confirmationName: "Club" };
+
+    it("con rol staff llega con método, path, body y Authorization intactos", async () => {
+      const token = signToken("staff-1", "staff");
+
+      const res = await request(app)
+        .delete(`/staff/servers/${serverId}`)
+        .set("Authorization", `Bearer ${token}`)
+        .send(body);
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.method).toBe("DELETE");
+      expect(lastServersRequest.url).toBe(`/staff/servers/${serverId}`);
+      expect(JSON.parse(lastServersRequest.body ?? "{}")).toEqual(body);
+      // servers verifica el JWT por su cuenta: tiene que recibirlo intacto.
+      expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    });
+
+    it("CA2: un usuario sin rol staff recibe 403 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app)
+        .delete(`/staff/servers/${serverId}`)
+        .set("Authorization", `Bearer ${signToken("owner-1", "user")}`)
+        .set("x-user-role", "staff") // intento de spoofing
+        .send(body);
+
+      expect(res.status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+    });
+
+    it("CA2: sin token responde 401 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app).delete(`/staff/servers/${serverId}`).send(body);
+
+      expect(res.status).toBe(401);
+      expect(serversRequestCount).toBe(before);
+    });
+  });
+
+  describe("/staff/servers hacia discordia-servers (suspender servidor)", () => {
+    const serverId = "11111111-1111-4111-8111-111111111111";
+
+    it.each([
+      ["GET", "/staff/servers?q=club&status=suspended&limit=25"],
+      ["POST", `/staff/servers/${serverId}/suspend`],
+      ["POST", `/staff/servers/${serverId}/reactivate`],
+      ["GET", `/staff/servers/${serverId}/suspensions`],
+    ])("%s %s con rol staff llega con el path completo y el Authorization original", async (method, path) => {
+      const token = signToken("staff-1", "staff");
+      const req = method === "GET" ? request(app).get(path) : request(app).post(path);
+
+      const res = await req.set("Authorization", `Bearer ${token}`).send({ reason: "denuncia" });
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.url).toBe(path);
+      // servers verifica el JWT por su cuenta: tiene que recibirlo intacto.
+      expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    });
+
+    it("un usuario sin rol staff recibe 403 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app)
+        .post(`/staff/servers/${serverId}/suspend`)
+        .set("Authorization", `Bearer ${signToken("user-1", "user")}`)
+        .set("x-user-role", "staff")
+        .send({ reason: "denuncia" });
+
+      expect(res.status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+    });
+
+    it("sin token responde 401 y no llega a discordia-servers", async () => {
+      const before = serversRequestCount;
+
+      const res = await request(app).post(`/staff/servers/${serverId}/reactivate`);
+
+      expect(res.status).toBe(401);
+      expect(serversRequestCount).toBe(before);
+    });
+  });
+
+  describe("/push hacia discordia-notifications", () => {
+    beforeEach(() => {
+      lastNotificationsRequest = {};
+    });
+
+    it.each([
+      ["get", "/push/vapid-public-key", undefined],
+      ["post", "/push/subscriptions", { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "a", auth: "b" } }],
+      ["delete", "/push/subscriptions", { endpoint: "https://fcm.googleapis.com/fcm/send/x" }],
+      ["get", "/push/preferences", undefined],
+      ["put", "/push/preferences", { enabled: false }],
+    ] as const)("%s %s reenvía método, path, body y el x-user-id del JWT", async (method, path, body) => {
+      const req = request(app)[method](path)
+        .set("Authorization", `Bearer ${signToken("suscriptor")}`)
+        .set("x-user-id", "usuario-suplantado");
+      const res = await (body ? req.send(body) : req);
+
+      expect(res.status).toBe(200);
+      expect(lastNotificationsRequest.method).toBe(method.toUpperCase());
+      expect(lastNotificationsRequest.url).toBe(path);
+      expect(lastNotificationsRequest.headers?.["x-user-id"]).toBe("suscriptor");
+      if (body) expect(JSON.parse(lastNotificationsRequest.body ?? "")).toEqual(body);
+    });
+
+    it.each([
+      ["sin token", undefined],
+      ["con token inválido", "Bearer basura"],
+      ["con refresh token", `Bearer ${jwt.sign({ sub: "x", rol: "user", type: "refresh" }, "test-secret")}`],
+    ])("GET /push/vapid-public-key %s responde 401 y no llega a discordia-notifications", async (_name, authorization) => {
+      const before = notificationsRequestCount;
+      const req = request(app).get("/push/vapid-public-key");
+      if (authorization) req.set("Authorization", authorization);
+
+      expect((await req).status).toBe(401);
+      expect(notificationsRequestCount).toBe(before);
+    });
   });
 
   it("GET /servers/me llega a discordia-servers con el path completo", async () => {
@@ -137,6 +378,66 @@ describe("Ruteo hacia discordia-servers y discordia-messaging", () => {
       await request(app).get("/servers/me").set("Authorization", `Bearer ${token}`);
 
       expect(lastServersRequest.headers?.["x-user-id"]).toBe("otro-usuario");
+    });
+  });
+
+  describe("injectUserRole -- rol de plataforma hacia los servicios", () => {
+    it("un staff en /staff/servers llega a discordia-servers con x-user-role staff y el path completo", async () => {
+      const token = signToken("staff-real", "staff");
+
+      const res = await request(app)
+        .get("/staff/servers?q=demo&limit=10")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.url).toBe("/staff/servers?q=demo&limit=10");
+      expect(lastServersRequest.headers?.["x-user-role"]).toBe("staff");
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("staff-real");
+    });
+
+    it("un usuario comun en /staff/servers recibe 403 y no llega a discordia-servers", async () => {
+      const token = signToken("usuario-comun");
+      const requestCountBefore = serversRequestCount;
+
+      const res = await request(app)
+        .get("/staff/servers")
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-user-role", "staff"); // intento de spoofing
+
+      expect(res.status).toBe(403);
+      expect(serversRequestCount).toBe(requestCountBefore);
+    });
+
+    it("/staff/servers sin token responde 401 y no llega a discordia-servers", async () => {
+      const requestCountBefore = serversRequestCount;
+
+      const res = await request(app).get("/staff/servers");
+
+      expect(res.status).toBe(401);
+      expect(serversRequestCount).toBe(requestCountBefore);
+    });
+
+    it("pisa un x-user-role staff mandado a mano por un usuario comun en /servers", async () => {
+      const token = signToken("usuario-comun");
+
+      await request(app)
+        .get("/servers/me")
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-user-role", "staff"); // intento de spoofing
+
+      expect(lastServersRequest.url).toBe("/servers/me");
+      expect(lastServersRequest.headers?.["x-user-role"]).toBe("user");
+    });
+
+    it("tambien llega el rol real a discordia-messaging", async () => {
+      const token = signToken("usuario-comun");
+
+      await request(app)
+        .get("/channels/11111111-1111-1111-1111-111111111111/messages")
+        .set("Authorization", `Bearer ${token}`)
+        .set("x-user-role", "staff");
+
+      expect(lastMessagingRequest.headers?.["x-user-role"]).toBe("user");
     });
   });
 });
