@@ -64,3 +64,12 @@ export const voiceProxy = createProxyMiddleware({
   headers: internalHeaders,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });
+
+// Presencia: como voz, su WebSocket (/presence-socket) lo autentica y lo rutea
+// routes/upgrade.ts. Sin `ws: true` por el mismo motivo que messagingProxy.
+export const presenceProxy = createProxyMiddleware({
+  target: config.services.presence,
+  changeOrigin: true,
+  headers: internalHeaders,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});

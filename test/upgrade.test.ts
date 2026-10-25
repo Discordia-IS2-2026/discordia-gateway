@@ -22,6 +22,7 @@ const redisMock = (createClient as unknown as jest.Mock)();
 // servicios falsos y Jest corre los archivos de test en paralelo.
 const MESSAGING_PORT = 34571;
 const NOTIFICATIONS_PORT = 34573;
+const PRESENCE_PORT = 34575;
 
 function signToken(overrides: Record<string, unknown> = {}) {
   return jwt.sign({ sub: "user-ws-1", rol: "user", type: "access", ...overrides }, "test-secret");
@@ -34,6 +35,8 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
   let received: { url?: string; headers?: http.IncomingHttpHeaders } | null = null;
   let allReceived: http.IncomingHttpHeaders[] = [];
   let notificationsReceived: { url?: string; headers?: http.IncomingHttpHeaders }[] = [];
+  let presence: http.Server;
+  let presenceReceived: { url?: string; headers?: http.IncomingHttpHeaders }[] = [];
 
   beforeAll(async () => {
     process.env.MESSAGING_SERVICE_URL = `http://localhost:${MESSAGING_PORT}`;
@@ -73,12 +76,24 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
       handleUpgrade(req, socket, head).catch(() => socket.destroy());
     });
     await new Promise<void>((resolve) => gateway.listen(0, resolve));
+
+    presence = http.createServer((_req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+    presence.on("upgrade", (req, socket) => {
+      presenceReceived.push({ url: req.url, headers: req.headers });
+      socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+      socket.end();
+    });
+    await new Promise<void>((resolve) => presence.listen(PRESENCE_PORT, resolve));
   });
 
   afterAll(async () => {
     await new Promise((resolve) => gateway.close(resolve));
     await new Promise((resolve) => messaging.close(resolve));
     await new Promise((resolve) => notifications.close(resolve));
+    await new Promise((resolve) => presence.close(resolve));
   });
 
   const lastUpstream = () => received;
@@ -87,6 +102,7 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
     received = null;
     allReceived = [];
     notificationsReceived = [];
+    presenceReceived = [];
     redisMock.get.mockResolvedValue(null);
   });
 
@@ -268,5 +284,61 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
       expect(await tryUpgrade(`${NOTIFICATIONS_WS}&token=${signToken({ iat })}`)).toBe(401);
       expect(notificationsReceived).toHaveLength(0);
     });
+  });
+
+  describe("CA1: /presence-socket hacia discordia-presence", () => {
+    const PRESENCE_WS = "/presence-socket/?EIO=4&transport=websocket";
+
+    it("con token válido: 101, x-user-id del JWT y el token no llega a presence", async () => {
+      const token = signToken();
+
+      const status = await tryUpgrade(`${PRESENCE_WS}&token=${token}`, {
+        "x-user-id": "intento-de-suplantacion",
+      });
+
+      expect(status).toBe(101);
+      expect(presenceReceived).toHaveLength(1);
+      expect(presenceReceived[0].headers?.["x-user-id"]).toBe("user-ws-1");
+      expect(presenceReceived[0].url).toBe(PRESENCE_WS);
+      expect(received).toBeNull();
+      expect(notificationsReceived).toHaveLength(0);
+    });
+
+    it("acepta el token por header Authorization", async () => {
+      const status = await tryUpgrade(PRESENCE_WS, { Authorization: `Bearer ${signToken()}` });
+
+      expect(status).toBe(101);
+      expect(presenceReceived[0]?.headers?.["x-user-id"]).toBe("user-ws-1");
+    });
+
+    it("/presence-socket sin barra final también va a presence", async () => {
+      expect(await tryUpgrade(`/presence-socket?EIO=4&token=${signToken()}`)).toBe(101);
+      expect(presenceReceived).toHaveLength(1);
+    });
+
+    it.each([
+      ["sin token", () => PRESENCE_WS],
+      ["con token inválido", () => `${PRESENCE_WS}&token=basura`],
+      ["con refresh token", () => `${PRESENCE_WS}&token=${signToken({ type: "refresh" })}`],
+    ])("rechaza con 401 un upgrade a presence %s sin reenviarlo", async (_name, path) => {
+      expect(await tryUpgrade(path())).toBe(401);
+      expect(presenceReceived).toHaveLength(0);
+    });
+
+    it("rechaza con 401 un token revocado también hacia presence", async () => {
+      const iat = Math.floor(Date.now() / 1000) - 60;
+      redisMock.get.mockResolvedValueOnce(String(iat + 30));
+
+      expect(await tryUpgrade(`${PRESENCE_WS}&token=${signToken({ iat })}`)).toBe(401);
+      expect(presenceReceived).toHaveLength(0);
+    });
+
+    it.each(["/presence-socket-x/", "/presence-socket/extra"])(
+      "rechaza con 404 el path no soportado %s",
+      async (path) => {
+        expect(await tryUpgrade(`${path}?token=${signToken()}`)).toBe(404);
+        expect(presenceReceived).toHaveLength(0);
+      },
+    );
   });
 });

@@ -3,7 +3,7 @@ import { Duplex } from "stream";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
 import { isTokenRevoked } from "../middleware/revocation";
-import { messagingProxy, notificationsProxy, voiceProxy } from "./proxy";
+import { messagingProxy, notificationsProxy, presenceProxy, voiceProxy } from "./proxy";
 
 // Los eventos "upgrade" no pasan por los middlewares de Express, asi que
 // el WebSocket necesita su propia autenticacion. Un navegador no puede
@@ -45,12 +45,15 @@ async function verifyAccessToken(token: string): Promise<string | null> {
 
 // Path del socket de presencia de voz (Socket.IO de discordia-voice).
 export const VOICE_SOCKET_PATH = "/voice-socket";
+// Path del socket de presencia de usuario (Socket.IO de discordia-presence).
+export const PRESENCE_SOCKET_PATH = "/presence-socket";
 
 // Las rutas permitidas se validan antes de elegir el proxy: cada Socket.IO tiene
 // su propio path (/socket.io -> messaging, /notifications/socket.io ->
-// notifications, /voice-socket -> voice).
+// notifications, /voice-socket -> voice, /presence-socket -> presence).
 function upgradeTarget(path: string) {
   if (path === VOICE_SOCKET_PATH || path === `${VOICE_SOCKET_PATH}/`) return voiceProxy;
+  if (path === PRESENCE_SOCKET_PATH || path === `${PRESENCE_SOCKET_PATH}/`) return presenceProxy;
   if (path === "/notifications/socket.io" || path === "/notifications/socket.io/") return notificationsProxy;
   if (path === "/socket.io" || path === "/socket.io/") return messagingProxy;
   return null;
