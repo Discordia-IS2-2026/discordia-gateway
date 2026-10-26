@@ -164,6 +164,60 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     });
   });
 
+  describe("/notification-settings hacia discordia-notifications", () => {
+    const serverId = "11111111-1111-4111-8111-111111111111";
+    const channelId = "22222222-2222-4222-8222-222222222222";
+
+    beforeEach(() => {
+      lastNotificationsRequest = {};
+    });
+
+    it("GET /notification-settings llega con el path completo y el x-user-id del JWT", async () => {
+      const res = await request(app)
+        .get("/notification-settings")
+        .set("Authorization", `Bearer ${signToken("lector")}`)
+        .set("x-user-id", "usuario-suplantado");
+
+      expect(res.status).toBe(200);
+      expect(lastNotificationsRequest.method).toBe("GET");
+      expect(lastNotificationsRequest.url).toBe("/notification-settings");
+      expect(lastNotificationsRequest.headers?.["x-user-id"]).toBe("lector");
+    });
+
+    it("PUT de un canal reenvía método, path, query y body", async () => {
+      const body = { serverId, level: "all", muted: false };
+
+      await request(app)
+        .put(`/notification-settings/channels/${channelId}`)
+        .set("Authorization", `Bearer ${signToken("lector")}`)
+        .send(body);
+
+      expect(lastNotificationsRequest.method).toBe("PUT");
+      expect(lastNotificationsRequest.url).toBe(`/notification-settings/channels/${channelId}`);
+      expect(JSON.parse(lastNotificationsRequest.body ?? "")).toEqual(body);
+
+      await request(app)
+        .get(`/notification-settings/effective?serverId=${serverId}`)
+        .set("Authorization", `Bearer ${signToken("lector")}`);
+      expect(lastNotificationsRequest.url).toBe(`/notification-settings/effective?serverId=${serverId}`);
+
+      await request(app)
+        .delete(`/notification-settings/servers/${serverId}`)
+        .set("Authorization", `Bearer ${signToken("lector")}`);
+      expect(lastNotificationsRequest.method).toBe("DELETE");
+      expect(lastNotificationsRequest.url).toBe(`/notification-settings/servers/${serverId}`);
+    });
+
+    it("sin token responde 401 y no llega a discordia-notifications", async () => {
+      const before = notificationsRequestCount;
+
+      const res = await request(app).get("/notification-settings").set("x-user-id", "usuario-suplantado");
+
+      expect(res.status).toBe(401);
+      expect(notificationsRequestCount).toBe(before);
+    });
+  });
+
   describe("DELETE /staff/servers/:id hacia discordia-servers (eliminar servidor)", () => {
     const serverId = "11111111-1111-4111-8111-111111111111";
     const body = { reason: "Incumple los términos", confirmationName: "Club" };

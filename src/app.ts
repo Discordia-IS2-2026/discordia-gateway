@@ -64,6 +64,8 @@ app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
 app.use("/read-states", injectUserId, notificationsProxy);
 // Push (suscripciones, preferencias y clave VAPID): misma autenticación que /read-states.
 app.use("/push", injectUserId, notificationsProxy);
+// Preferencias de notificación (silenciar y nivel por canal o servidor): misma autenticación.
+app.use("/notification-settings", injectUserId, notificationsProxy);
 
 // Voz. El webhook de LiveKit (/voice/webhooks/*) lo llama el SFU DIRECTO al servicio
 // de voz (se autentica por firma, no por JWT): nunca debe ser alcanzable desde afuera
