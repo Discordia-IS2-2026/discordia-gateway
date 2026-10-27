@@ -26,6 +26,13 @@ function signToken(rol: "user" | "staff", type: "access" | "refresh" = "access")
   return jwt.sign({ sub: "test-user", rol, type }, "test-secret");
 }
 
+/** Como lo emite discordia-users en el primer paso del login con 2FA: sin rol. */
+function signMfaToken() {
+  return jwt.sign({ sub: "test-user", type: "mfa", jti: "un-jti" }, "test-secret", {
+    expiresIn: 300,
+  });
+}
+
 describe("discordia-gateway - app end-to-end", () => {
   // Servidores HTTP reales, mínimos, que hacen de discordia-users y
   // discordia-media falsos -- permiten confirmar qué path les llega
@@ -211,6 +218,107 @@ describe("discordia-gateway - app end-to-end", () => {
       const res = await request(app).post("/auth/login").send({});
 
       expect(res.status).toBe(200);
+    });
+  });
+
+  describe("2FA (SCRUM-49)", () => {
+    it("POST /auth/login/2fa es pública: sin Authorization llega a discordia-users con el path completo", async () => {
+      const res = await request(app)
+        .post("/auth/login/2fa")
+        .send({ mfa_token: "x", code: "123456" });
+
+      expect(res.status).toBe(200);
+      expect(lastUsersRequest).toEqual({ method: "POST", url: "/auth/login/2fa" });
+    });
+
+    it("POST /auth/2fa/setup sin token responde 401 y no llega a discordia-users", async () => {
+      const res = await request(app).post("/auth/2fa/setup").send({ password: "x" });
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ detail: "Token no provisto" });
+      expect(lastUsersRequest).toEqual({});
+    });
+
+    it.each(["/auth/2fa/setup", "/auth/2fa/confirm", "/auth/2fa/recovery-codes", "/auth/2fa/disable"])(
+      "%s con access token llega a discordia-users con el path completo",
+      async (path) => {
+        const res = await request(app)
+          .post(path)
+          .set("Authorization", `Bearer ${signToken("user")}`)
+          .send({});
+
+        expect(res.status).toBe(200);
+        expect(lastUsersRequest).toEqual({ method: "POST", url: path });
+      }
+    );
+
+    it.each([
+      ["GET", "/users/me"],
+      ["POST", "/auth/2fa/setup"],
+      ["GET", "/servers"],
+      ["GET", "/read-states"],
+    ])("un mfa_token como Bearer en %s %s responde 401 (solo sirve para /auth/login/2fa)", async (method, path) => {
+      const req = method === "GET" ? request(app).get(path) : request(app).post(path).send({});
+
+      const res = await req.set("Authorization", `Bearer ${signMfaToken()}`);
+
+      expect(res.status).toBe(401);
+      expect(lastUsersRequest).toEqual({});
+    });
+  });
+
+  describe("rate limiting por IP: un contador por ruta", () => {
+    // Las claves son ratelimit:<path>:<ip>; la IP puede tener ":" (::ffff:127.0.0.1).
+    const keysIncremented = () =>
+      redisMock.incr.mock.calls.map(([key]: [string]) => key.match(/^ratelimit:(\/[^:]*):/)?.[1]);
+
+    it("/auth/login/2fa tiene su propio contador y se cuenta una sola vez", async () => {
+      await request(app).post("/auth/login/2fa").send({});
+
+      expect(keysIncremented()).toEqual(["/auth/login/2fa"]);
+    });
+
+    it("/auth/login, /auth/login/2fa y /auth/password/forgot no comparten contador", async () => {
+      await request(app).post("/auth/login").send({});
+      await request(app).post("/auth/login/2fa").send({});
+      await request(app).post("/auth/password/forgot").send({});
+
+      // Antes, montados con app.use, login y forgot usaban la misma clave ("ratelimit:/:<ip>").
+      expect(keysIncremented()).toEqual([
+        "/auth/login",
+        "/auth/login/2fa",
+        "/auth/password/forgot",
+      ]);
+    });
+
+    it("bloquea /auth/login/2fa con 429 al superar 10 intentos y no llega a discordia-users", async () => {
+      redisMock.incr.mockResolvedValue(11);
+
+      const res = await request(app).post("/auth/login/2fa").send({});
+
+      expect(res.status).toBe(429);
+      expect(lastUsersRequest).toEqual({});
+      expect(redisMock.expire).not.toHaveBeenCalled();
+    });
+
+    it("le pone a /auth/login/2fa una ventana de 5 minutos", async () => {
+      redisMock.incr.mockResolvedValue(1);
+
+      await request(app).post("/auth/login/2fa").send({});
+
+      expect(redisMock.expire).toHaveBeenCalledWith(
+        expect.stringMatching(/^ratelimit:\/auth\/login\/2fa:/),
+        300
+      );
+    });
+
+    it("las rutas sin límite propio, como /auth/2fa/setup, no tocan el contador", async () => {
+      await request(app)
+        .post("/auth/2fa/setup")
+        .set("Authorization", `Bearer ${signToken("user")}`)
+        .send({});
+
+      expect(redisMock.incr).not.toHaveBeenCalled();
     });
   });
 

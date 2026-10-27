@@ -152,6 +152,12 @@ describe("WebSocket upgrade hacia discordia-messaging", () => {
     expect(received).toBeNull();
   });
 
+  it('rechaza con 401 un mfa_token (type "mfa", segundo paso del login con 2FA)', async () => {
+    const token = signToken({ type: "mfa", jti: "un-jti" });
+    expect(await tryUpgrade(`/socket.io/?channelId=c1&token=${token}`)).toBe(401);
+    expect(received).toBeNull();
+  });
+
   it("rechaza con 401 un token emitido antes de un reset de contraseña", async () => {
     const iat = Math.floor(Date.now() / 1000) - 60;
     const token = signToken({ iat });
