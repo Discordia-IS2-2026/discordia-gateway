@@ -39,6 +39,12 @@ app.use(
   "/auth/password/forgot",
   rateLimit({ windowSeconds: 3600, maxAttempts: 5 }) // 5 intentos cada 1h por IP
 );
+// Cubre /auth/google, /auth/google/username-check y /auth/google/complete; cada
+// uno con su propio contador (el chequeo de nombre se llama mientras se tipea).
+app.use(
+  "/auth/google",
+  rateLimit({ windowSeconds: 300, maxAttempts: 30 }) // 30 intentos cada 5 min por IP
+);
 
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);

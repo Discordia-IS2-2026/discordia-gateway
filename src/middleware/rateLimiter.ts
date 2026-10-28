@@ -34,7 +34,9 @@ interface RateLimitOptions {
 export function rateLimit({ windowSeconds, maxAttempts }: RateLimitOptions) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip ?? "unknown";
-    const key = `ratelimit:${req.path}:${ip}`;
+    // Montado con app.use("/auth/login", ...), req.path es "/": sin baseUrl todos
+    // los endpoints limitados compartirian el mismo contador.
+    const key = `ratelimit:${req.baseUrl ?? ""}${req.path}:${ip}`;
 
     try {
       const attempts = await redis.incr(key);
