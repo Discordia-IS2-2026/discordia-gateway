@@ -173,6 +173,16 @@ describe("discordia-gateway - app end-to-end", () => {
       expect(lastUsersRequest.url).toBe("/auth/login");
     });
 
+    it.each(["/auth/google", "/auth/google/username-check", "/auth/google/complete"])(
+      "POST %s (login con Google) no exige token y reenvía el path completo",
+      async (path) => {
+        const res = await request(app).post(path).send({ id_token: "x" });
+
+        expect(res.status).toBe(200);
+        expect(lastUsersRequest.url).toBe(path);
+      }
+    );
+
     it("propaga el x-trace-id en la respuesta", async () => {
       const res = await request(app).get("/livez");
 
@@ -211,6 +221,27 @@ describe("discordia-gateway - app end-to-end", () => {
       const res = await request(app).post("/auth/login").send({});
 
       expect(res.status).toBe(200);
+    });
+  });
+
+  describe("rate limiting en /auth/google", () => {
+    it("bloquea con 429 al superar el máximo de intentos", async () => {
+      redisMock.incr.mockResolvedValue(31);
+
+      const res = await request(app).post("/auth/google").send({});
+
+      expect(res.status).toBe(429);
+    });
+
+    it("usa un contador distinto del de /auth/login", async () => {
+      redisMock.incr.mockResolvedValue(1);
+
+      await request(app).post("/auth/login").send({});
+      await request(app).post("/auth/google/complete").send({});
+
+      const keys = redisMock.incr.mock.calls.map(([key]: [string]) => key);
+      expect(keys[keys.length - 2]).toMatch(/^ratelimit:\/auth\/login\//);
+      expect(keys[keys.length - 1]).toMatch(/^ratelimit:\/auth\/google\/complete:/);
     });
   });
 
