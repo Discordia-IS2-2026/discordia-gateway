@@ -11,6 +11,7 @@ jest.mock("redis", () => {
     on: jest.fn(),
     incr: jest.fn().mockResolvedValue(1),
     expire: jest.fn().mockResolvedValue(undefined),
+    pTTL: jest.fn().mockResolvedValue(240_000),
     ping: jest.fn().mockResolvedValue("PONG"),
     get: jest.fn().mockResolvedValue(null),
   };
@@ -210,6 +211,22 @@ describe("discordia-gateway - app end-to-end", () => {
       const res = await request(app).post("/auth/login").send({});
 
       expect(res.status).toBe(429);
+      expect(res.headers["retry-after"]).toBe("240");
+    });
+
+    it.each([
+      ["/auth/login", 300],
+      ["/auth/login/2fa", 300],
+      ["/auth/password/forgot", 3600],
+    ])("el Retry-After de %s sale del TTL de su clave y no supera la ventana (%is)", async (path, windowSeconds) => {
+      redisMock.incr.mockResolvedValue(11);
+      redisMock.pTTL.mockResolvedValueOnce(windowSeconds * 1000 - 1);
+
+      const res = await request(app).post(path).send({});
+
+      expect(res.status).toBe(429);
+      expect(redisMock.pTTL).toHaveBeenCalledWith(expect.stringMatching(`^ratelimit:${path}:`));
+      expect(res.headers["retry-after"]).toBe(String(windowSeconds));
     });
 
     it("deja pasar (fail-open) si Redis falla durante el rate limit", async () => {
@@ -294,9 +311,14 @@ describe("discordia-gateway - app end-to-end", () => {
     it("bloquea /auth/login/2fa con 429 al superar 10 intentos y no llega a discordia-users", async () => {
       redisMock.incr.mockResolvedValue(11);
 
+      redisMock.pTTL.mockResolvedValueOnce(239_500);
+
       const res = await request(app).post("/auth/login/2fa").send({});
 
       expect(res.status).toBe(429);
+      // Ventana de /auth/login/2fa: 5 min. Quedan 239,5 s -> 240.
+      expect(res.headers["retry-after"]).toBe("240");
+      expect(Number(res.headers["retry-after"])).toBeLessThanOrEqual(300);
       expect(lastUsersRequest).toEqual({});
       expect(redisMock.expire).not.toHaveBeenCalled();
     });
