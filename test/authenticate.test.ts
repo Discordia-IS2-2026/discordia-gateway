@@ -21,6 +21,44 @@ describe("authenticate", () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
+  it("/auth/login/2fa es pública (el mfa_token viaja en el body)", () => {
+    const req = { path: "/auth/login/2fa", headers: {} } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it("/auth/2fa/setup no es pública: sin token responde 401", () => {
+    const req = { path: "/auth/2fa/setup", headers: {} } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('rechaza con 401 un token con type "mfa" en una ruta protegida', () => {
+    const token = jwt.sign({ sub: "user-1", type: "mfa", jti: "j" }, process.env.JWT_SECRET!);
+    const req = {
+      path: "/users/me",
+      headers: { authorization: `Bearer ${token}` },
+    } as AuthenticatedRequest;
+    const res = mockResponse();
+    const next = jest.fn();
+
+    authenticate(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+    expect(req.user).toBeUndefined();
+  });
+
   it("rechaza con 401 si no hay header Authorization", () => {
     const req = { path: "/users/me", headers: {} } as AuthenticatedRequest;
     const res = mockResponse();

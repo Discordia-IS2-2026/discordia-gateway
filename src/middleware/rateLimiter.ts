@@ -31,12 +31,33 @@ interface RateLimitOptions {
   maxAttempts: number;
 }
 
+// Segundos que faltan para que se libere el contador, desde el TTL de la clave:
+// redondeado hacia arriba y como mínimo 1. Si la clave quedó sin expiración (el
+// EXPIRE falló después del INCR) se la vuelve a poner, para que no bloquee para
+// siempre; si Redis no contesta, se informa la ventana completa.
+async function secondsUntilReset(key: string, windowSeconds: number): Promise<number> {
+  try {
+    const ttlMs = await redis.pTTL(key);
+    if (ttlMs > 0) {
+      return Math.max(1, Math.ceil(ttlMs / 1000));
+    }
+    if (ttlMs === -1) {
+      await redis.expire(key, windowSeconds);
+    }
+  } catch (err) {
+    console.error("rateLimit: no se pudo leer el TTL del contador", err);
+  }
+  return Math.max(1, Math.ceil(windowSeconds));
+}
+
 export function rateLimit({ windowSeconds, maxAttempts }: RateLimitOptions) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip ?? "unknown";
-    // Montado con app.use("/auth/login", ...), req.path es "/": sin baseUrl todos
-    // los endpoints limitados compartirian el mismo contador.
-    const key = `ratelimit:${req.baseUrl ?? ""}${req.path}:${ip}`;
+    // Path completo y sin barra final: montado con app.use, req.path es relativo al
+    // punto de montaje ("/" para cualquier ruta montada) y dos rutas distintas
+    // compartirían el contador.
+    const path = `${req.baseUrl ?? ""}${req.path}`.replace(/\/+$/, "") || "/";
+    const key = `ratelimit:${path}:${ip}`;
 
     try {
       const attempts = await redis.incr(key);
@@ -45,6 +66,8 @@ export function rateLimit({ windowSeconds, maxAttempts }: RateLimitOptions) {
       }
 
       if (attempts > maxAttempts) {
+        const retryAfter = await secondsUntilReset(key, windowSeconds);
+        res.set("Retry-After", String(retryAfter));
         return res.status(429).json({
           detail: "Demasiados intentos, intentá de nuevo más tarde",
         });

@@ -30,12 +30,21 @@ app.use(
 app.use(attachTraceId);
 app.use(healthRouter);
 
-// Rate limiting específico sobre los endpoints sensibles, ANTES de rutear.
-app.use(
+// Rate limiting específico sobre los endpoints sensibles, ANTES de rutear. Rutas
+// EXACTAS (app.all, no app.use): con un prefijo, el límite de /auth/login también
+// correría sobre /auth/login/2fa. Cada ruta tiene su propio contador por IP.
+app.all(
   "/auth/login",
   rateLimit({ windowSeconds: 300, maxAttempts: 10 }) // 10 intentos cada 5 min por IP
 );
-app.use(
+// Segundo paso del login con 2FA. Contra la fuerza bruta de códigos de 6 dígitos
+// esto es solo la primera barrera: discordia-users además corta a los 5 fallos por
+// mfa_token y a los 10 por cuenta cada 15 min.
+app.all(
+  "/auth/login/2fa",
+  rateLimit({ windowSeconds: 300, maxAttempts: 10 }) // 10 intentos cada 5 min por IP
+);
+app.all(
   "/auth/password/forgot",
   rateLimit({ windowSeconds: 3600, maxAttempts: 5 }) // 5 intentos cada 1h por IP
 );
