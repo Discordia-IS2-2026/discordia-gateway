@@ -42,7 +42,7 @@ export const config = {
 
 
 
-// Rutas que NO requieren JWT: registro, login, refresh y recupero de
+// Rutas que NO requieren JWT: registro, login (también con Google), refresh y recupero de
 // contraseña son el punto de entrada antes de tener (o al renovar) un token.
 // /auth/login/2fa es el segundo paso del login con 2FA: el mfa_token viaja en el
 // body (no en Authorization) y discordia-users lo valida. Las de /auth/2fa/*
@@ -55,4 +55,8 @@ export const publicRoutes = [
   "/auth/refresh",
   "/auth/password/forgot",
   "/auth/password/reset",
+  // Login con Google: el ID token de Google (o el signup token) reemplaza al JWT.
+  "/auth/google",
+  "/auth/google/username-check",
+  "/auth/google/complete",
 ];
