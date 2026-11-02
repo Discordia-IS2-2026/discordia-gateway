@@ -436,6 +436,19 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
   });
 
   describe("injectUserRole -- rol de plataforma hacia los servicios", () => {
+    it("solo staff puede consultar metricas y se conserva el periodo", async () => {
+      const before = serversRequestCount;
+      const path = "/staff/metrics?period=30d";
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set("Authorization", `Bearer ${signToken("user")}`)).status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+
+      const response = await request(app).get(path).set("Authorization", `Bearer ${signToken("staff", "staff")}`);
+      expect(response.status).toBe(200);
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("staff");
+    });
+
     it("un staff en /staff/servers llega a discordia-servers con x-user-role staff y el path completo", async () => {
       const token = signToken("staff-real", "staff");
 
