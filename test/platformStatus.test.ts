@@ -1,14 +1,44 @@
 import request from "supertest";
 import jwt from "jsonwebtoken";
 import { app } from "../src/app";
-import { resetPlatformStatusForTests } from "../src/platformStatus";
+import { listIncidents, saveIncident, deleteIncident, resolveIncident } from "../src/incidentStore";
+import type { PlatformIncident } from "../src/platformStatus";
+
+jest.mock("../src/incidentStore", () => ({
+  listIncidents: jest.fn(), saveIncident: jest.fn(), deleteIncident: jest.fn(), resolveIncident: jest.fn(),
+}));
 
 function token(rol: "user" | "staff") {
   return jwt.sign({ sub: `${rol}-id`, rol, type: "access" }, "test-secret");
 }
 
 describe("estado de plataforma", () => {
-  beforeEach(() => resetPlatformStatusForTests());
+  beforeEach(() => {
+    const incidents: PlatformIncident[] = [];
+    jest.mocked(listIncidents).mockImplementation(async () => incidents);
+    jest.mocked(saveIncident).mockImplementation(async (incident) => { incidents.unshift(incident); });
+    jest.mocked(deleteIncident).mockImplementation(async (id) => {
+      const index = incidents.findIndex((incident) => incident.id === id);
+      if (index < 0) return false;
+      incidents.splice(index, 1);
+      return true;
+    });
+    jest.mocked(resolveIncident).mockImplementation(async (id, staffId) => {
+      const incident = incidents.find((item) => item.id === id && !item.resolvedAt);
+      if (!incident) return null;
+      incident.resolvedAt = new Date().toISOString();
+      incident.resolvedBy = staffId;
+      return incident;
+    });
+  });
+
+  it("devuelve 503 cuando falla la persistencia, sin confirmar la publicación", async () => {
+    jest.mocked(saveIncident).mockRejectedValueOnce(new Error("Cassandra no disponible"));
+    const response = await request(app).post("/platform/incidents")
+      .set("Authorization", `Bearer ${token("staff")}`)
+      .send({ title: "Prueba", description: "Detalle", affectedServices: ["web"], status: "degraded" });
+    expect(response.status).toBe(503);
+  });
 
   it.each([false, true])("elimina incidentes activos y resueltos (resuelto: %s)", async (resolved) => {
     const auth = `Bearer ${token("staff")}`;

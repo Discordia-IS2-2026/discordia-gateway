@@ -5,6 +5,20 @@ valida JWT, y aplica rate limiting sobre los endpoints sensibles.
 
 ## Setup local
 
+Los incidentes se guardan en Cassandra, en `discordia_platform.incidents`.
+El gateway crea el keyspace y la tabla al primer acceso. Configurar
+`CASSANDRA_CONTACT_POINTS`, `CASSANDRA_PORT` y `CASSANDRA_LOCAL_DATACENTER`
+según [.env.example](./.env.example). El usuario de Cassandra debe poder crear
+el esquema y leer/escribir esa tabla.
+
+Activos y resueltos sobreviven al reinicio del gateway y de infraestructura
+mientras se conserve el volumen `cassandra_data` (no usar `docker compose down -v`
+si se quieren conservar los datos). Los incidentes de la versión anterior en memoria
+no se migran automáticamente. Si Cassandra no está disponible, la API responde 503.
+
+Verificación real entre procesos: `npm run build` y `node test/incidentPersistence.cjs`
+con Cassandra disponible. Crea y elimina únicamente un incidente temporal.
+
 ```bash
 npm install
 cp .env.example .env   # y completar los valores reales

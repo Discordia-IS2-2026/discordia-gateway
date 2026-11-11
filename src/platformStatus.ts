@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import express, { Router } from "express";
 import { requireStaff, AuthenticatedRequest } from "./middleware/authenticate";
+import { listIncidents, saveIncident, deleteIncident, resolveIncident } from "./incidentStore";
 
 export type PlatformStatus = "operational" | "degraded" | "maintenance";
 
@@ -20,45 +21,40 @@ export interface PlatformStatusResponse {
   incidents: PlatformIncident[];
 }
 
-const incidents: PlatformIncident[] = [];
-
-function currentStatus(): PlatformStatus {
+function currentStatus(incidents: PlatformIncident[]): PlatformStatus {
   if (incidents.some((incident) => incident.status === "maintenance" && !incident.resolvedAt)) {
     return "maintenance";
   }
   return incidents.some((incident) => !incident.resolvedAt) ? "degraded" : "operational";
 }
 
-export function getPlatformStatus(): PlatformStatusResponse {
+export async function getPlatformStatus(): Promise<PlatformStatusResponse> {
+  const incidents = await listIncidents();
   return {
-    status: currentStatus(),
+    status: currentStatus(incidents),
     incidents: incidents.filter((incident) => !incident.resolvedAt),
   };
-}
-
-export function resetPlatformStatusForTests() {
-  incidents.length = 0;
 }
 
 export const platformStatusRouter = Router();
 platformStatusRouter.use(express.json());
 
-platformStatusRouter.get("/status", (_req, res) => {
-  res.json(getPlatformStatus());
+platformStatusRouter.get("/status", async (_req, res, next) => {
+  try { res.json(await getPlatformStatus()); } catch (error) { next(error); }
 });
 
-platformStatusRouter.get("/incidents", requireStaff, (_req, res) => {
-  res.json(incidents);
+platformStatusRouter.get("/incidents", requireStaff, async (_req, res, next) => {
+  try { res.json(await listIncidents()); } catch (error) { next(error); }
 });
 
-platformStatusRouter.delete("/incidents/:id", requireStaff, (req, res) => {
-  const index = incidents.findIndex((incident) => incident.id === req.params.id);
-  if (index === -1) return res.status(404).json({ detail: "Incidente no encontrado" });
-  incidents.splice(index, 1);
-  res.sendStatus(204);
+platformStatusRouter.delete("/incidents/:id", requireStaff, async (req, res, next) => {
+  try {
+    if (!await deleteIncident(req.params.id)) return res.status(404).json({ detail: "Incidente no encontrado" });
+    res.sendStatus(204);
+  } catch (error) { next(error); }
 });
 
-platformStatusRouter.post("/incidents", requireStaff, (req: AuthenticatedRequest, res) => {
+platformStatusRouter.post("/incidents", requireStaff, async (req: AuthenticatedRequest, res, next) => {
   const { title, description, affectedServices, status } = req.body ?? {};
   if (
     typeof title !== "string" ||
@@ -83,15 +79,21 @@ platformStatusRouter.post("/incidents", requireStaff, (req: AuthenticatedRequest
     resolvedAt: null,
     resolvedBy: null,
   };
-  incidents.unshift(incident);
-  res.status(201).json(incident);
+  try {
+    await saveIncident(incident);
+    res.status(201).json(incident);
+  } catch (error) { next(error); }
 });
 
-platformStatusRouter.post("/incidents/:id/resolve", requireStaff, (req: AuthenticatedRequest, res) => {
-  const incident = incidents.find((candidate) => candidate.id === req.params.id && !candidate.resolvedAt);
-  if (!incident) return res.status(404).json({ detail: "Incidente activo no encontrado" });
+platformStatusRouter.post("/incidents/:id/resolve", requireStaff, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const incident = await resolveIncident(req.params.id, req.user!.id);
+    if (!incident) return res.status(404).json({ detail: "Incidente activo no encontrado" });
+    res.json(incident);
+  } catch (error) { next(error); }
+});
 
-  incident.resolvedAt = new Date().toISOString();
-  incident.resolvedBy = req.user!.id;
-  res.json(incident);
+platformStatusRouter.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error("Almacenamiento de incidentes no disponible", error);
+  res.status(503).json({ detail: "No se pudo acceder al almacenamiento de incidentes. Intentá nuevamente." });
 });
