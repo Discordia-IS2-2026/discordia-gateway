@@ -47,6 +47,17 @@ platformStatusRouter.get("/status", (_req, res) => {
   res.json(getPlatformStatus());
 });
 
+platformStatusRouter.get("/incidents", requireStaff, (_req, res) => {
+  res.json(incidents);
+});
+
+platformStatusRouter.delete("/incidents/:id", requireStaff, (req, res) => {
+  const index = incidents.findIndex((incident) => incident.id === req.params.id);
+  if (index === -1) return res.status(404).json({ detail: "Incidente no encontrado" });
+  incidents.splice(index, 1);
+  res.sendStatus(204);
+});
+
 platformStatusRouter.post("/incidents", requireStaff, (req: AuthenticatedRequest, res) => {
   const { title, description, affectedServices, status } = req.body ?? {};
   if (

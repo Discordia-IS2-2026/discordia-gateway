@@ -10,6 +10,21 @@ function token(rol: "user" | "staff") {
 describe("estado de plataforma", () => {
   beforeEach(() => resetPlatformStatusForTests());
 
+  it.each([false, true])("elimina incidentes activos y resueltos (resuelto: %s)", async (resolved) => {
+    const auth = `Bearer ${token("staff")}`;
+    const created = await request(app).post("/platform/incidents").set("Authorization", auth)
+      .send({ title: "Prueba", description: "Detalle", affectedServices: ["web"], status: "degraded" });
+    const path = `/platform/incidents/${created.body.id}`;
+    expect((await request(app).delete(path).set("Authorization", `Bearer ${token("user")}`)).status).toBe(403);
+    if (resolved) await request(app).post(`${path}/resolve`).set("Authorization", auth).expect(200);
+    await request(app).delete(path).set("Authorization", auth).expect(204);
+    const history = await request(app).get("/platform/incidents").set("Authorization", auth);
+    expect(history.body).toEqual([]);
+    const status = await request(app).get("/platform/status").set("Authorization", auth);
+    expect(status.body).toEqual({ status: "operational", incidents: [] });
+    await request(app).delete(path).set("Authorization", auth).expect(404);
+  });
+
   it("permite consultar el estado a usuarios autenticados", async () => {
     const response = await request(app)
       .get("/platform/status")
@@ -53,9 +68,20 @@ describe("estado de plataforma", () => {
       .get("/platform/status")
       .set("Authorization", `Bearer ${token("user")}`);
     expect(status.body).toEqual({ status: "operational", incidents: [] });
+    const history = await request(app)
+      .get("/platform/incidents")
+      .set("Authorization", `Bearer ${token("staff")}`);
+    expect(history.status).toBe(200);
+    expect(history.body).toHaveLength(1);
+    expect(history.body[0]).toMatchObject({ id: created.body.id, resolvedBy: "staff-id" });
+    expect(history.body[0].resolvedAt).toEqual(expect.any(String));
   });
 
   it("rechaza publicar y resolver a un usuario sin rol staff", async () => {
+    const history = await request(app)
+      .get("/platform/incidents")
+      .set("Authorization", `Bearer ${token("user")}`);
+    expect(history.status).toBe(403);
     const created = await request(app)
       .post("/platform/incidents")
       .set("Authorization", `Bearer ${token("staff")}`)
