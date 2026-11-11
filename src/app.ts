@@ -16,6 +16,7 @@ import {
 } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
+import { platformStatusRouter } from "./platformStatus";
 
 export const app = express();
 app.set("trust proxy", config.trustProxy);
@@ -59,6 +60,9 @@ app.use(
 app.use(authenticate);
 app.use(checkRevocation);
 app.use(injectUserRole);
+
+// Estado de plataforma: lectura para usuarios autenticados y escritura solo para staff.
+app.use("/platform", platformStatusRouter);
 
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
