@@ -11,7 +11,6 @@ export const config = {
     throw new Error("JWT_SECRET no está definido");
   })(),
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
-  rabbitmqUrl: process.env.RABBITMQ_URL ?? "amqp://guest:guest@localhost:5672",
   services: {
     users: process.env.USERS_SERVICE_URL ?? "http://localhost:8000",
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",

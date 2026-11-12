@@ -10,11 +10,6 @@ jest.mock("redis", () => {
 });
 
 import { app } from "../src/app";
-import { incidentEvents } from "../src/incidentEvents";
-
-jest.mock("../src/incidentEvents", () => ({
-  incidentEvents: { start: jest.fn(), close: jest.fn().mockResolvedValue(undefined) },
-}));
 
 describe("index.ts", () => {
   it("arranca el servidor Express en el puerto configurado", () => {
@@ -26,7 +21,6 @@ describe("index.ts", () => {
     require("../src/index");
 
     expect(listenSpy).toHaveBeenCalled();
-    expect(incidentEvents.start).toHaveBeenCalledTimes(1);
     expect(fakeServer.on).toHaveBeenCalledWith("upgrade", expect.any(Function));
     listenSpy.mockRestore();
   });
