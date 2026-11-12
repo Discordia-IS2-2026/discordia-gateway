@@ -16,6 +16,7 @@ import {
 } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
+import { platformStatusRouter } from "./platformStatus";
 
 export const app = express();
 app.set("trust proxy", config.trustProxy);
@@ -60,6 +61,9 @@ app.use(authenticate);
 app.use(checkRevocation);
 app.use(injectUserRole);
 
+// Estado de plataforma: lectura para usuarios autenticados y escritura solo para staff.
+app.use("/platform", platformStatusRouter);
+
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
 app.use("/users", usersProxy);
@@ -76,6 +80,7 @@ app.use("/direct-conversations", injectUserId, messagingProxy);
 // primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
 // reenvía tal cual) y el rol, sin depender de headers inyectados.
 app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
+app.use("/staff/metrics", requireStaff, injectUserId, serversProxy);
 app.use("/read-states", injectUserId, notificationsProxy);
 // Push (suscripciones, preferencias y clave VAPID): misma autenticación que /read-states.
 app.use("/push", injectUserId, notificationsProxy);
