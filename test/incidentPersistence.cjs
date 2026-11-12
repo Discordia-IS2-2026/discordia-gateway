@@ -20,10 +20,14 @@ function run(code) {
 }
 try {
   run('await store.saveIncident(incident);');
+  const pending = run('return (await store.pendingIncidentNotifications()).find(item => item.id === incident.id);');
+  assert.ok(pending.eventId);
   assert.deepEqual(run('return (await store.listIncidents()).find(item => item.id === incident.id);'), incident);
   const resolved = run('return store.resolveIncident(incident.id, "test-staff");');
   assert.equal(resolved.resolvedBy, 'test-staff');
   assert.ok(resolved.resolvedAt);
+  run(`await store.completeIncidentNotification(${JSON.stringify(pending)});`);
+  assert.notEqual(run('return (await store.pendingIncidentNotifications()).find(item => item.id === incident.id);').eventId, pending.eventId);
   assert.deepEqual(run('return (await store.listIncidents()).find(item => item.id === incident.id);'), resolved);
   assert.equal(run('return store.resolveIncident(incident.id, "other-staff");'), null);
   assert.equal(run('return store.deleteIncident(incident.id);'), true);
@@ -31,5 +35,5 @@ try {
   assert.equal(run('return store.resolveIncident(incident.id, "test-staff");'), null);
   console.log('Persistencia entre procesos, resolución y eliminación: OK');
 } finally {
-  run('await store.deleteIncident(incident.id);');
+  run('await store.deleteIncident(incident.id); for (const event of await store.pendingIncidentNotifications()) { if (event.id === incident.id) await store.completeIncidentNotification(event); }');
 }

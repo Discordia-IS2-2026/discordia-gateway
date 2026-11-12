@@ -19,6 +19,32 @@ no se migran automáticamente. Si Cassandra no está disponible, la API responde
 Verificación real entre procesos: `npm run build` y `node test/incidentPersistence.cjs`
 con Cassandra disponible. Crea y elimina únicamente un incidente temporal.
 
+### Actualización de incidentes en tiempo real
+
+Después de una publicación, resolución o eliminación, el gateway guarda un
+`notification_id` en la misma escritura condicional de Cassandra. Un worker envía
+`platform.status.updated` al exchange topic durable `discordia.platform` y espera
+la confirmación de RabbitMQ antes de limpiar esa marca. Si el broker falla, el
+pendiente sobrevive al reinicio y se reintenta. Los cambios sucesivos de un mismo
+incidente pueden agruparse en una sola invalidación del estado actual.
+
+La eliminación es lógica hasta confirmar el evento; recién entonces se borra la fila.
+El esquema existente se amplía automáticamente con `notification_id` y `deleted`;
+la cuenta de Cassandra necesita permiso para alterar la tabla.
+
+Configurar `RABBITMQ_URL` (ver [.env.example](./.env.example)). El gateway declara
+la cola durable `discordia-notifications.platform` antes de publicar para conservar
+eventos aunque notifications no esté arrancado. Ese servicio deduplica por `eventId`
+y emite por su WebSocket autenticado; la web vuelve a consultar el snapshot REST.
+No se envían títulos, descripciones ni datos de staff por RabbitMQ.
+
+La web consulta al abrir, recibir un evento, reconectar o volver a la pestaña;
+no consulta periódicamente. El worker del backend revisa los pendientes cada segundo.
+
+Prueba manual del flujo real: compilar gateway y `discordia-notifications`, configurar
+`JWT_SECRET`, `DATABASE_URL` (de notifications), `RABBITMQ_URL` y `REDIS_URL`, y ejecutar
+`node test/incidentRealtime.cjs`. Usa un incidente y una cola temporal, con limpieza al terminar.
+
 ```bash
 npm install
 cp .env.example .env   # y completar los valores reales
