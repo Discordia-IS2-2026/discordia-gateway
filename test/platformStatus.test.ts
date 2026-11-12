@@ -4,6 +4,17 @@ import { app } from "../src/app";
 import { listIncidents, saveIncident, deleteIncident, resolveIncident } from "../src/incidentStore";
 import type { PlatformIncident } from "../src/platformStatus";
 
+jest.mock("redis", () => ({
+  createClient: jest.fn(() => ({
+    connect: jest.fn().mockResolvedValue(undefined),
+    on: jest.fn(),
+    get: jest.fn().mockResolvedValue(null),
+    incr: jest.fn().mockResolvedValue(1),
+    expire: jest.fn().mockResolvedValue(undefined),
+    ping: jest.fn().mockResolvedValue("PONG"),
+  })),
+}));
+
 jest.mock("../src/incidentStore", () => ({
   listIncidents: jest.fn(), saveIncident: jest.fn(), deleteIncident: jest.fn(), resolveIncident: jest.fn(),
 }));
