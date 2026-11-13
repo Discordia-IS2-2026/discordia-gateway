@@ -19,6 +19,7 @@ export const config = {
     notifications: process.env.NOTIFICATIONS_SERVICE_URL ?? "http://localhost:4040",
     voice: process.env.VOICE_SERVICE_URL ?? "http://localhost:4041",
     presence: process.env.PRESENCE_SERVICE_URL ?? "http://localhost:4050",
+    billing: process.env.BILLING_SERVICE_URL ?? "http://localhost:4060",
   },
 
   // Detras del balanceador de un PaaS, req.ip seria la IP del PROXY: el rate limit por

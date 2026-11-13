@@ -10,6 +10,7 @@ import {
   usersProxy,
   mediaProxy,
   serversProxy,
+  billingProxy,
   messagingProxy,
   notificationsProxy,
   voiceProxy,
@@ -29,6 +30,12 @@ app.use(
 
 app.use(attachTraceId);
 app.use(healthRouter);
+
+// Provider callbacks use Billing's separate authenticated listener, never JWT
+// exceptions or the private /billing proxy (also deny for logged-in clients).
+app.use("/billing/webhooks", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
 
 // Rate limiting específico sobre los endpoints sensibles, ANTES de rutear. Rutas
 // EXACTAS (app.all, no app.use): con un prefijo, el límite de /auth/login también
@@ -70,6 +77,13 @@ app.use("/users", usersProxy);
 app.use("/media", mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
+app.get("/billing/users/:userId/premium-badge", rateLimit({
+  windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
+app.post("/billing/users/premium-badges", rateLimit({
+  windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
+app.use("/billing", injectUserId, billingProxy);
 app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
