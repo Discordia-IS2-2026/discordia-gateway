@@ -77,6 +77,12 @@ app.use("/users", usersProxy);
 app.use("/media", mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
+app.get("/billing/users/:userId/premium-badge", rateLimit({
+  windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
+app.post("/billing/users/premium-badges", rateLimit({
+  windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
 app.use("/billing", injectUserId, billingProxy);
 app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);

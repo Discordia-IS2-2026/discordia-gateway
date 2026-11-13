@@ -29,6 +29,8 @@ redis.on("error", (err) => {
 interface RateLimitOptions {
   windowSeconds: number;
   maxAttempts: number;
+  /** Shared counter for resource routes, so changing IDs cannot bypass the limit. */
+  bucket?: string;
 }
 
 // Segundos que faltan para que se libere el contador, desde el TTL de la clave:
@@ -50,13 +52,13 @@ async function secondsUntilReset(key: string, windowSeconds: number): Promise<nu
   return Math.max(1, Math.ceil(windowSeconds));
 }
 
-export function rateLimit({ windowSeconds, maxAttempts }: RateLimitOptions) {
+export function rateLimit({ windowSeconds, maxAttempts, bucket }: RateLimitOptions) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip ?? "unknown";
     // Path completo y sin barra final: montado con app.use, req.path es relativo al
     // punto de montaje ("/" para cualquier ruta montada) y dos rutas distintas
     // compartirían el contador.
-    const path = `${req.baseUrl ?? ""}${req.path}`.replace(/\/+$/, "") || "/";
+    const path = bucket ?? (`${req.baseUrl ?? ""}${req.path}`.replace(/\/+$/, "") || "/");
     const key = `ratelimit:${path}:${ip}`;
 
     try {
