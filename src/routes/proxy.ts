@@ -35,6 +35,16 @@ export const serversProxy = createProxyMiddleware({
   pathRewrite: (path, req) => (req as Request).originalUrl ?? path,
 });
 
+export const billingProxy = createProxyMiddleware({
+  target: config.services.billing,
+  changeOrigin: true,
+  headers: internalHeaders,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+  // Cancellation may verify MP before and after its mutation; do not cut off
+  // the synchronous path at a shorter timeout than Billing's provider budget.
+  proxyTimeout: 150_000,
+});
+
 /* Sin `ws: true` a proposito: con esa opcion http-proxy-middleware se engancha
 solo al evento "upgrade" en la primera request HTTP y proxea el WebSocket SIN
 autenticar (y deja como no-op a proxy.upgrade). El upgrade lo maneja
@@ -60,6 +70,15 @@ export const notificationsProxy = createProxyMiddleware({
 // (/voice-socket) se autentica en routes/upgrade.ts, como el de messaging.
 export const voiceProxy = createProxyMiddleware({
   target: config.services.voice,
+  changeOrigin: true,
+  headers: internalHeaders,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});
+
+// Presencia: como voz, su WebSocket (/presence-socket) lo autentica y lo rutea
+// routes/upgrade.ts. Sin `ws: true` por el mismo motivo que messagingProxy.
+export const presenceProxy = createProxyMiddleware({
+  target: config.services.presence,
   changeOrigin: true,
   headers: internalHeaders,
   pathRewrite: (_path, req) => (req as Request).originalUrl,

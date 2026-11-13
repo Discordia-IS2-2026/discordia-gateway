@@ -10,6 +10,7 @@ import {
   usersProxy,
   mediaProxy,
   serversProxy,
+  billingProxy,
   messagingProxy,
   notificationsProxy,
   voiceProxy,
@@ -30,14 +31,35 @@ app.use(
 app.use(attachTraceId);
 app.use(healthRouter);
 
-// Rate limiting específico sobre los endpoints sensibles, ANTES de rutear.
-app.use(
+// Provider callbacks use Billing's separate authenticated listener, never JWT
+// exceptions or the private /billing proxy (also deny for logged-in clients).
+app.use("/billing/webhooks", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
+
+// Rate limiting específico sobre los endpoints sensibles, ANTES de rutear. Rutas
+// EXACTAS (app.all, no app.use): con un prefijo, el límite de /auth/login también
+// correría sobre /auth/login/2fa. Cada ruta tiene su propio contador por IP.
+app.all(
   "/auth/login",
   rateLimit({ windowSeconds: 300, maxAttempts: 10 }) // 10 intentos cada 5 min por IP
 );
-app.use(
+// Segundo paso del login con 2FA. Contra la fuerza bruta de códigos de 6 dígitos
+// esto es solo la primera barrera: discordia-users además corta a los 5 fallos por
+// mfa_token y a los 10 por cuenta cada 15 min.
+app.all(
+  "/auth/login/2fa",
+  rateLimit({ windowSeconds: 300, maxAttempts: 10 }) // 10 intentos cada 5 min por IP
+);
+app.all(
   "/auth/password/forgot",
   rateLimit({ windowSeconds: 3600, maxAttempts: 5 }) // 5 intentos cada 1h por IP
+);
+// Cubre /auth/google, /auth/google/username-check y /auth/google/complete; cada
+// uno con su propio contador (el chequeo de nombre se llama mientras se tipea).
+app.use(
+  "/auth/google",
+  rateLimit({ windowSeconds: 300, maxAttempts: 30 }) // 30 intentos cada 5 min por IP
 );
 
 // Validación de JWT para todo lo que no esté en publicRoutes.
@@ -45,12 +67,23 @@ app.use(authenticate);
 app.use(checkRevocation);
 app.use(injectUserRole);
 
+// El servicio de notificaciones gestiona los incidentes y sus eventos.
+app.use("/platform/incidents", requireStaff);
+app.use("/platform", injectUserId, notificationsProxy);
+
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
 app.use("/users", usersProxy);
 app.use("/media", mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
+app.get("/billing/users/:userId/premium-badge", rateLimit({
+  windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
+app.post("/billing/users/premium-badges", rateLimit({
+  windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
+app.use("/billing", injectUserId, billingProxy);
 app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);
 app.use("/channels", injectUserId, messagingProxy);
@@ -61,9 +94,12 @@ app.use("/direct-conversations", injectUserId, messagingProxy);
 // primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
 // reenvía tal cual) y el rol, sin depender de headers inyectados.
 app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
+app.use("/staff/metrics", requireStaff, injectUserId, serversProxy);
 app.use("/read-states", injectUserId, notificationsProxy);
 // Push (suscripciones, preferencias y clave VAPID): misma autenticación que /read-states.
 app.use("/push", injectUserId, notificationsProxy);
+// Preferencias de notificación (silenciar y nivel por canal o servidor): misma autenticación.
+app.use("/notification-settings", injectUserId, notificationsProxy);
 
 // Voz. El webhook de LiveKit (/voice/webhooks/*) lo llama el SFU DIRECTO al servicio
 // de voz (se autentica por firma, no por JWT): nunca debe ser alcanzable desde afuera

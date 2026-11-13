@@ -18,6 +18,8 @@ export const config = {
     messaging: process.env.MESSAGING_SERVICE_URL ?? "http://localhost:4030",
     notifications: process.env.NOTIFICATIONS_SERVICE_URL ?? "http://localhost:4040",
     voice: process.env.VOICE_SERVICE_URL ?? "http://localhost:4041",
+    presence: process.env.PRESENCE_SERVICE_URL ?? "http://localhost:4050",
+    billing: process.env.BILLING_SERVICE_URL ?? "http://localhost:4060",
   },
 
   // Detras del balanceador de un PaaS, req.ip seria la IP del PROXY: el rate limit por
@@ -41,13 +43,21 @@ export const config = {
 
 
 
-// Rutas que NO requieren JWT: registro, login, refresh y recupero de
+// Rutas que NO requieren JWT: registro, login (también con Google), refresh y recupero de
 // contraseña son el punto de entrada antes de tener (o al renovar) un token.
+// /auth/login/2fa es el segundo paso del login con 2FA: el mfa_token viaja en el
+// body (no en Authorization) y discordia-users lo valida. Las de /auth/2fa/*
+// (activar, desactivar...) NO son públicas: exigen un access token como el resto.
 // Nombres de path según el contrato real de discordia-users.
 export const publicRoutes = [
   "/auth/register",
   "/auth/login",
+  "/auth/login/2fa",
   "/auth/refresh",
   "/auth/password/forgot",
   "/auth/password/reset",
+  // Login con Google: el ID token de Google (o el signup token) reemplaza al JWT.
+  "/auth/google",
+  "/auth/google/username-check",
+  "/auth/google/complete",
 ];
