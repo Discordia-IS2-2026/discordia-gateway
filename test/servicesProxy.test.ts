@@ -39,6 +39,8 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
   } = {};
   let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders; method?: string; body?: string } = {};
   let serversRequestCount = 0;
+  // Respuesta que devuelve el siguiente request a messaging (por defecto, 200 { pathRecibido }).
+  let nextMessagingResponse: { status: number; body: unknown } | null = null;
 
   beforeAll((done) => {
     serversServer = http.createServer((req, res) => {
@@ -56,8 +58,10 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
       req.on("data", (chunk) => (body += chunk));
       req.on("end", () => {
         lastMessagingRequest = { url: req.url, headers: req.headers, method: req.method, body };
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ pathRecibido: req.url }));
+        const reply = nextMessagingResponse ?? { status: 200, body: { pathRecibido: req.url } };
+        nextMessagingResponse = null;
+        res.writeHead(reply.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(reply.body));
       });
     });
 
@@ -505,6 +509,67 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
         .set("x-user-role", "staff");
 
       expect(lastMessagingRequest.headers?.["x-user-role"]).toBe("user");
+    });
+  });
+
+  describe("aislamiento temporal (member timeout)", () => {
+    const SERVER_ID = "11111111-1111-4111-8111-111111111111";
+    const MEMBERSHIP_ID = "22222222-2222-4222-8222-222222222222";
+    const path = `/servers/${SERVER_ID}/members/${MEMBERSHIP_ID}/timeout`;
+
+    beforeEach(() => {
+      lastServersRequest = {};
+    });
+
+    it("PUT .../timeout llega a servers con método, path, body y el x-user-id del JWT", async () => {
+      const res = await request(app)
+        .put(path)
+        .set("Authorization", `Bearer ${signToken("moderador")}`)
+        .set("x-user-id", "usuario-suplantado")
+        .send({ durationSeconds: 600, reason: "flood" });
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.method).toBe("PUT");
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("moderador");
+      expect(lastServersRequest.headers?.["content-type"]).toMatch(/^application\/json/);
+      expect(JSON.parse(lastServersRequest.body ?? "")).toEqual({ durationSeconds: 600, reason: "flood" });
+    });
+
+    it("DELETE .../timeout llega a servers con el x-user-id del JWT", async () => {
+      const res = await request(app).delete(path).set("Authorization", `Bearer ${signToken("moderador")}`);
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.method).toBe("DELETE");
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("moderador");
+    });
+
+    it("sin token responde 401 y no llega a servers", async () => {
+      const before = serversRequestCount;
+      expect((await request(app).put(path).send({ durationSeconds: 60 })).status).toBe(401);
+      expect((await request(app).delete(path)).status).toBe(401);
+      expect(serversRequestCount).toBe(before);
+    });
+
+    it("el 403 member_timed_out de messaging llega al cliente sin cambios", async () => {
+      const error = {
+        error: {
+          code: "member_timed_out",
+          message: "member is timed out until 2026-11-14T12:10:00.000Z",
+          until: "2026-11-14T12:10:00.000Z",
+        },
+      };
+      nextMessagingResponse = { status: 403, body: error };
+      const res = await request(app)
+        .post("/channels/33333333-3333-4333-8333-333333333333/messages")
+        .set("Authorization", `Bearer ${signToken("aislado")}`)
+        .send({ clientMsgId: "c-1", content: "hola" });
+
+      expect(res.status).toBe(403);
+      expect(res.headers["content-type"]).toMatch(/^application\/json/);
+      expect(res.body).toEqual(error);
+      expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("aislado");
     });
   });
 });

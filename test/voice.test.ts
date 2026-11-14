@@ -32,12 +32,16 @@ describe("Ruteo hacia discordia-voice", () => {
   let gateway: http.Server;
   let voiceRequests: { method?: string; url?: string; headers: http.IncomingHttpHeaders }[] = [];
   let voiceUpgrades: { url?: string; headers: http.IncomingHttpHeaders }[] = [];
+  // Cuerpo que devuelve el siguiente request a voice (por defecto, { ok: true }).
+  let nextVoiceBody: unknown = null;
 
   beforeAll(async () => {
     voice = http.createServer((req, res) => {
       voiceRequests.push({ method: req.method, url: req.url, headers: req.headers });
+      const body = nextVoiceBody ?? { ok: true };
+      nextVoiceBody = null;
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true }));
+      res.end(JSON.stringify(body));
     });
     voice.on("upgrade", (req, socket) => {
       voiceUpgrades.push({ url: req.url, headers: req.headers });
@@ -77,6 +81,26 @@ describe("Ruteo hacia discordia-voice", () => {
       expect(voiceRequests[0].url).toBe(`/voice/channels/${CHANNEL_ID}/join`);
       // Voz verifica el JWT por su cuenta: tiene que recibir el mismo token.
       expect(voiceRequests[0].headers.authorization).toBe(`Bearer ${token}`);
+    });
+
+    it("la respuesta de join de un miembro aislado (timedOutUntil) llega sin cambios", async () => {
+      const join = {
+        url: "ws://livekit:7880",
+        token: "lk-token",
+        room: `voice:${CHANNEL_ID}`,
+        identity: "user-voz-1",
+        expiresInSeconds: 300,
+        channel: { id: CHANNEL_ID, serverId: "44444444-4444-4444-8444-444444444444" },
+        timedOutUntil: "2026-11-14T12:10:00.000Z",
+      };
+      nextVoiceBody = join;
+
+      const res = await request(app)
+        .post(`/voice/channels/${CHANNEL_ID}/join`)
+        .set("Authorization", `Bearer ${signToken()}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(join);
     });
 
     it("manda x-internal-token a voice cuando INTERNAL_SERVICE_TOKEN está definido", async () => {
