@@ -20,6 +20,7 @@ export const config = {
     voice: process.env.VOICE_SERVICE_URL ?? "http://localhost:4041",
     presence: process.env.PRESENCE_SERVICE_URL ?? "http://localhost:4050",
     billing: process.env.BILLING_SERVICE_URL ?? "http://localhost:4060",
+    music: process.env.MUSIC_SERVICE_URL ?? "http://localhost:4055",
   },
 
   // Detras del balanceador de un PaaS, req.ip seria la IP del PROXY: el rate limit por

@@ -19,6 +19,15 @@ compartido de 60 consultas/minuto por IP (individuales y batch). El proxy conser
 el body y no necesita interpretar información de pagos. Billing valida el límite
 de 100 usuarios, UUIDs, duplicados y tamaño de JSON.
 
+## Bot de música
+
+`POST /music/join` permite que la web agregue el bot de `discordia-music` a un
+servidor con una invitación. El gateway valida el JWT, sobrescribe `x-user-id` con
+el actor autenticado y proxea a `MUSIC_SERVICE_URL` (por defecto
+`http://localhost:4055`), agregando `x-internal-token` si `INTERNAL_SERVICE_TOKEN`
+está configurado. El bot canjea el código con su propia cuenta y refresca su
+membresía. No hay otras rutas de música expuestas.
+
 ## Setup local
 
 Los endpoints de incidentes (/platform/*) se reenvían a discordia-notifications.
