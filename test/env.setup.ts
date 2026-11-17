@@ -8,4 +8,5 @@ process.env.NOTIFICATIONS_SERVICE_URL = "http://localhost:34572";
 process.env.VOICE_SERVICE_URL = "http://localhost:34574";
 process.env.PRESENCE_SERVICE_URL = "http://localhost:34575";
 process.env.BILLING_SERVICE_URL = "http://localhost:34576";
+process.env.MUSIC_SERVICE_URL = "http://localhost:34577";
 process.env.INTERNAL_SERVICE_TOKEN = "test-internal-token";

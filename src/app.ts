@@ -14,6 +14,7 @@ import {
   messagingProxy,
   notificationsProxy,
   voiceProxy,
+  musicProxy,
 } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
@@ -108,6 +109,9 @@ app.use("/voice/webhooks", (_req, res) => {
   res.status(404).json({ detail: "Ruta no encontrada" });
 });
 app.use("/voice", voiceProxy);
+
+// Bot de música: solo este endpoint; el bot no expone otras rutas por el gateway.
+app.use("/music", injectUserId, musicProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
 app.get("/admin/ping", requireStaff, (_req, res) => {
