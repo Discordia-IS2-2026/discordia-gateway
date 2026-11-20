@@ -63,6 +63,12 @@ app.use(
   rateLimit({ windowSeconds: 300, maxAttempts: 30 }) // 30 intentos cada 5 min por IP
 );
 
+// Callback OAuth de Spotify: es público, así que se limita por IP.
+app.all(
+  "/users/connections/spotify/callback",
+  rateLimit({ windowSeconds: 300, maxAttempts: 30 }) // 30 intentos cada 5 min por IP
+);
+
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);
 app.use(checkRevocation);

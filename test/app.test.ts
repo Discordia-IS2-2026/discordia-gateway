@@ -191,6 +191,28 @@ describe("discordia-gateway - app end-to-end", () => {
       }
     );
 
+    it("GET /users/connections/spotify/callback (vuelta de Spotify) no exige token y conserva la query", async () => {
+      const res = await request(app).get("/users/connections/spotify/callback?code=abc&state=xyz");
+
+      expect(res.status).toBe(200);
+      expect(lastUsersRequest.url).toBe("/users/connections/spotify/callback?code=abc&state=xyz");
+    });
+
+    it("el resto de /users/connections sigue exigiendo token", async () => {
+      const res = await request(app).post("/users/connections/spotify/start");
+
+      expect(res.status).toBe(401);
+    });
+
+    it("bloquea con 429 el callback de Spotify al superar el máximo", async () => {
+      redisMock.incr.mockResolvedValue(31);
+
+      const res = await request(app).get("/users/connections/spotify/callback?state=x");
+
+      expect(res.status).toBe(429);
+      redisMock.incr.mockResolvedValue(1);
+    });
+
     it("propaga el x-trace-id en la respuesta", async () => {
       const res = await request(app).get("/livez");
 
