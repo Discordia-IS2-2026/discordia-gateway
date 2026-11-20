@@ -61,4 +61,7 @@ export const publicRoutes = [
   "/auth/google",
   "/auth/google/username-check",
   "/auth/google/complete",
+  // Callback OAuth de Spotify: lo abre el navegador al volver de Spotify, sin JWT.
+  // discordia-users lo autentica con el `state` de un solo uso que guardó en Redis.
+  "/users/connections/spotify/callback",
 ];
