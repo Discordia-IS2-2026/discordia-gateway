@@ -26,6 +26,7 @@ app.use(
   cors({
     origin: config.corsAllowedOrigins,
     credentials: true,
+    exposedHeaders: ["Retry-After"],
   })
 );
 
@@ -89,6 +90,10 @@ app.get("/billing/users/:userId/premium-badge", rateLimit({
 }));
 app.post("/billing/users/premium-badges", rateLimit({
   windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
+// Only this POST: JWT/revocation already ran. Never key by client identity or idempotency headers.
+app.post("/billing/me/point-purchases", rateLimit({
+  ...config.pointPurchaseRateLimit, bucket: "billing-point-purchases", scope: "user",
 }));
 app.use("/billing", injectUserId, billingProxy);
 app.use("/invites", injectUserId, serversProxy);
