@@ -81,6 +81,12 @@ app.use("/platform", injectUserId, notificationsProxy);
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
 app.use("/users", usersProxy);
+// Borrar archivos de media es interno: lo hacen users, servers y messaging por
+// la red de Docker al reemplazar una imagen o eliminar un mensaje. Desde afuera,
+// cualquier usuario logueado podría borrar avatares o adjuntos ajenos.
+app.delete("/media/*", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
 app.use("/media", mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);

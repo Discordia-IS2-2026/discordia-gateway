@@ -506,6 +506,40 @@ describe("discordia-gateway - app end-to-end", () => {
     });
   });
 
+  describe("/media", () => {
+    beforeEach(() => {
+      lastMediaRequest = {};
+    });
+
+    it("POST /media/presign con token llega a discordia-media con el path completo", async () => {
+      const res = await request(app)
+        .post("/media/presign")
+        .set("Authorization", `Bearer ${signToken("user")}`)
+        .send({ purpose: "attachment", content_type: "image/png", size_bytes: 10 });
+
+      expect(res.status).toBe(200);
+      expect(lastMediaRequest).toEqual({ method: "POST", url: "/media/presign" });
+    });
+
+    it("DELETE /media/* no llega a discordia-media: borrar archivos es solo interno", async () => {
+      const res = await request(app)
+        .delete("/media/attachment/0f8fad5b-d9cb-469f-a165-70867728950e.png")
+        .set("Authorization", `Bearer ${signToken("user")}`);
+
+      expect(res.status).toBe(404);
+      expect(lastMediaRequest).toEqual({});
+    });
+
+    it("DELETE /media/* tampoco pasa para staff", async () => {
+      const res = await request(app)
+        .delete("/media/avatar/algo.png")
+        .set("Authorization", `Bearer ${signToken("staff")}`);
+
+      expect(res.status).toBe(404);
+      expect(lastMediaRequest).toEqual({});
+    });
+  });
+
   describe("CORS (bug real: discordia-backoffice le pega directo al Gateway, a diferencia de discordia-web que pasa por el proxy de Vite)", () => {
     it("responde el preflight OPTIONS de un origen permitido sin 405", async () => {
       const res = await request(app)
