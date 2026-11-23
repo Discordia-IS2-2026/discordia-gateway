@@ -530,6 +530,16 @@ describe("discordia-gateway - app end-to-end", () => {
       expect(lastMediaRequest).toEqual({});
     });
 
+    it("POST /media/copy no llega a discordia-media: copiar adjuntos es solo interno", async () => {
+      const res = await request(app)
+        .post("/media/copy")
+        .set("Authorization", `Bearer ${signToken("user")}`)
+        .send({ object_key: "attachment/0f8fad5b-d9cb-469f-a165-70867728950e.png" });
+
+      expect(res.status).toBe(404);
+      expect(lastMediaRequest).toEqual({});
+    });
+
     it("DELETE /media/* tampoco pasa para staff", async () => {
       const res = await request(app)
         .delete("/media/avatar/algo.png")
