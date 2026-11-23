@@ -87,6 +87,11 @@ app.use("/users", usersProxy);
 app.delete("/media/*", (_req, res) => {
   res.status(404).json({ detail: "Ruta no encontrada" });
 });
+// Copiar adjuntos también es interno (messaging, al reenviar un mensaje): desde
+// afuera serviría para duplicar archivos ajenos en el bucket.
+app.post("/media/copy", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
 app.use("/media", mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
