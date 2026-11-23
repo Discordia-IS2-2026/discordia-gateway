@@ -103,6 +103,10 @@ app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
 app.use("/direct-messages", injectUserId, messagingProxy);
 app.use("/direct-conversations", injectUserId, messagingProxy);
+// GIFs (búsqueda en GIPHY): messaging pone la API key. La cuota de GIPHY es de
+// toda la app, así que se limita por IP; el picker busca con debounce.
+app.use("/gifs", rateLimit({ windowSeconds: 60, maxAttempts: 60, bucket: "gifs" }));
+app.use("/gifs", injectUserId, messagingProxy);
 // Backoffice: listado, suspensión y reactivación de servidores. requireStaff es la
 // primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
 // reenvía tal cual) y el rol, sin depender de headers inyectados.
