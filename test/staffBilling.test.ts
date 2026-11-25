@@ -100,6 +100,20 @@ describe("staff Billing HTTP boundary", () => {
     expect(response.headers["access-control-expose-headers"]).toContain("Idempotency-Replayed");
   });
 
+  it("keeps bot identity propagation and staff session checks together without trusting client bot headers", async () => {
+    for (const bot of [true, false]) {
+      const token = jwt.sign({ sub: actor, rol: "staff", type: "access", bot }, "test-secret", { expiresIn: 300 });
+      const response = await send(adjustment, token).set("x-user-bot", bot ? "false" : "true");
+      expect(response.status).toBe(201);
+      const headers = received[received.length - 1].headers;
+      expect(headers["x-user-bot"]).toBe(bot ? "true" : undefined);
+      expect(headers["x-user-role"]).toBe("staff");
+      expect(headers.authorization).toBe(`Bearer ${token}`);
+    }
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(counter).toHaveBeenCalledTimes(2);
+  });
+
   it("shares one quota across recipients, forged identities, IPs, keys and concurrent requests", async () => {
     const counts = new Map<string, number>();
     counter.mockImplementation(async (_script, options: { keys: string[] }) => {
