@@ -1,4 +1,4 @@
-function positiveInteger(
+export function positiveInteger(
   env: NodeJS.ProcessEnv,
   name: string,
   fallback: number,

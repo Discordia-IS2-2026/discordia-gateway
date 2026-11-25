@@ -22,7 +22,7 @@ umbral.
 
 ## 3. Build real
 
-Antes del build, verificar también la cuota distribuida de compras con Redis real:
+Antes del build, verificar las cuotas de compras y ajustes staff con Redis real:
 
 ```bash
 npm run test:integration
@@ -31,6 +31,7 @@ npm run test:integration
 Requiere Docker. El runner crea y elimina un Redis temporal sin utilizar
 `REDIS_URL` de desarrollo ni datos existentes. Las pruebas usan HTTP y JWT reales
 con dos instancias lógicas y clientes Redis independientes, sin pagos reales.
+Incluye revocación fail-closed del subárbol administrativo de Billing.
 
 ```bash
 npm run build

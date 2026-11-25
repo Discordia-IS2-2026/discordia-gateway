@@ -5,6 +5,7 @@ import { config, publicRoutes } from "../config";
 export interface AuthenticatedRequest extends Request {
   user?: { id: string; rol: "user" | "staff" };
   tokenIssuedAt?: number;
+  tokenExpiresAt?: number;
 }
 
 export function authenticate(
@@ -29,6 +30,7 @@ export function authenticate(
       rol: "user" | "staff";
       type: "access" | "refresh";
       iat?: number;
+      exp?: number;
     };
 
     if (payload.type !== "access") {
@@ -37,6 +39,7 @@ export function authenticate(
 
     req.user = { id: payload.sub, rol: payload.rol };
     req.tokenIssuedAt = payload.iat;
+    req.tokenExpiresAt = payload.exp;
     next();
   } catch (err) {
     return res.status(401).json({ detail: "Token inválido o expirado" });

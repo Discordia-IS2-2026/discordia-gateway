@@ -1,4 +1,5 @@
 import { pointPurchaseRateLimitConfig } from "./pointPurchaseRateLimit.config";
+import { staffPointAdjustmentRateLimitConfig } from "./staffPointAdjustmentRateLimit.config";
 
 function parseTrustProxy(raw: string | undefined): boolean | number | string {
   if (!raw || raw === "false") return false;
@@ -14,6 +15,7 @@ export const config = {
   })(),
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   pointPurchaseRateLimit: pointPurchaseRateLimitConfig(process.env),
+  staffPointAdjustmentRateLimit: staffPointAdjustmentRateLimitConfig(process.env),
   services: {
     users: process.env.USERS_SERVICE_URL ?? "http://localhost:8000",
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",

@@ -3,6 +3,31 @@
 Punto único de entrada del sistema: enruta hacia los microservicios,
 valida JWT, y aplica rate limiting sobre los endpoints sensibles.
 
+## Ajustes administrativos de puntos
+
+Todo `/billing/staff/*` exige `requireStaff` y verificación de sesión en Redis
+**fail-closed**, antes del proxy genérico. Se preserva el Bearer original para que
+Billing y Users lo verifiquen por su cuenta. Redis caído, timeout o marca de
+revocación inválida: 503 sin reenviar a Billing. La autorización sigue el modelo
+de suspensión: rol global del JWT y sesión no revocada, sin consultar el rol actual
+en PostgreSQL desde Gateway.
+
+Solo `POST /billing/staff/users/:userId/point-adjustments` consume una cuota
+distribuida propia de **5 solicitudes por minuto por administrador** por defecto:
+
+```dotenv
+STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS=5
+STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS=60
+```
+
+Las lecturas de saldo/movimientos no consumen esa cuota, pero sí verifican staff
+y revocación. Los reintentos con la misma clave cuentan y conservan la clave.
+429 incluye `Retry-After`; CORS expone también `Idempotency-Replayed` para estas
+rutas. No se crean excepciones públicas ni se exponen webhooks.
+
+Contrato, rutas canónicas, pruebas y configuración pendiente de Infra:
+[docs/staff-point-adjustments.md](docs/staff-point-adjustments.md).
+
 ## Inicio de compras de Puntos
 
 Solo `POST /billing/me/point-purchases` tiene un límite específico **por usuario
@@ -37,7 +62,8 @@ límites preexistentes por IP y su política de fallos no se modifican.
   la ventana. CORS permite leer `Retry-After` desde Web.
 - Si Redis falla, devuelve un resultado inválido o no responde en 1 segundo:
   **503** `POINT_PURCHASE_RATE_LIMIT_UNAVAILABLE`, con `Retry-After: 1`, sin llegar
-  a Billing. Es fail-closed **solo para este POST**. El log nuevo registra un
+  a Billing. Esta cuota es fail-closed solo para este POST; las rutas staff tienen
+  su propia política fail-closed, descrita arriba. El log nuevo registra un
   código fijo, no errores crudos, identidades, cuerpos ni secretos.
 - Sin JWT de acceso válido o sin un `sub` UUID válido: 401, sin consumir cuota.
 - GET de catálogo/compras/wallet/movimientos, operaciones Premium y webhooks
