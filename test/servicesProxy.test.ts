@@ -85,6 +85,25 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     serversServer.close(() => messagingServer.close(() => notificationsServer.close(done)));
   });
 
+  it.each([true, false])("conserva la identidad bot=%s al enviar mensajes tras integrar staff points", async (bot) => {
+    const token = jwt.sign({ sub: "music-bot", rol: "user", type: "access", bot }, "test-secret", { expiresIn: 300 });
+    const response = await request(app)
+      .post("/channels/channel-1/messages")
+      .set("Authorization", `Bearer ${token}`)
+      .set("x-user-id", "forged-user")
+      .set("x-user-role", "staff")
+      .set("x-user-bot", bot ? "false" : "true")
+      .send({ content: "mensaje del bot" });
+
+    expect(response.status).toBe(200);
+    expect(lastMessagingRequest.url).toBe("/channels/channel-1/messages");
+    expect(lastMessagingRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("music-bot");
+    expect(lastMessagingRequest.headers?.["x-user-role"]).toBe("user");
+    expect(lastMessagingRequest.headers?.["x-user-bot"]).toBe(bot ? "true" : undefined);
+    expect(JSON.parse(lastMessagingRequest.body!)).toEqual({ content: "mensaje del bot" });
+  });
+
   describe("mensajes directos hacia discordia-messaging", () => {
     it.each([
       ["post", "/direct-messages"],

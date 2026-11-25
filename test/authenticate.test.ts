@@ -55,6 +55,29 @@ describe("authenticate", () => {
     expect(run({ bot: "true" })).toEqual({ id: "u", rol: "user" });
   });
 
+  it("conserva bot y los tiempos de sesión staff del mismo JWT tras el merge", () => {
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const expiresAt = issuedAt + 300;
+    const token = jwt.sign({
+      sub: "11111111-1111-4111-8111-111111111111", rol: "staff", type: "access",
+      bot: true, iat: issuedAt, exp: expiresAt,
+    }, process.env.JWT_SECRET!);
+    const req = {
+      path: "/billing/staff/users/22222222-2222-4222-8222-222222222222/wallet",
+      headers: { authorization: `Bearer ${token}` },
+    } as AuthenticatedRequest;
+    const next = jest.fn();
+    const res = mockResponse();
+
+    authenticate(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.status).not.toHaveBeenCalled();
+    expect(req.user).toEqual({ id: "11111111-1111-4111-8111-111111111111", rol: "staff", bot: true });
+    expect(req.tokenIssuedAt).toBe(issuedAt);
+    expect(req.tokenExpiresAt).toBe(expiresAt);
+  });
+
   it('rechaza con 401 un token con type "mfa" en una ruta protegida', () => {
     const token = jwt.sign({ sub: "user-1", type: "mfa", jti: "j" }, process.env.JWT_SECRET!);
     const req = {

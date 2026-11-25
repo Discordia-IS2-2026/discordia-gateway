@@ -12,7 +12,7 @@ try {
   const port = docker("port", name, "6379/tcp").trim().match(/^127\.0\.0\.1:(\d+)$/)?.[1];
   if (!port) throw new Error("TEMPORARY_REDIS_PORT_UNAVAILABLE");
   const result = spawnSync(process.execPath, [
-    require.resolve("jest/bin/jest"), "--runInBand", "--testRegex=points-rate-limit\\.integration\\.ts$",
+    require.resolve("jest/bin/jest"), "--runInBand", "--testRegex=(?:points-rate-limit|staff-billing)\\.integration\\.ts$",
   ], {
     cwd: path.resolve(__dirname, ".."),
     env: { ...process.env, GATEWAY_ISOLATED_REDIS: "1", GATEWAY_TEST_REDIS_URL: `redis://127.0.0.1:${port}` },

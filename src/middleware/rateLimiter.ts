@@ -34,6 +34,13 @@ interface RateLimitOptions {
   bucket?: string;
   /** Opt-in: JWT actor, atomic counter and fail-closed; legacy IP limits stay unchanged. */
   scope?: "user";
+  /** Optional domain messages; counters and legacy purchase responses stay identical. */
+  errors?: {
+    limitedCode: string;
+    limitedDetail: string;
+    unavailableCode: string;
+    unavailableDetail: string;
+  };
 }
 
 export interface AtomicRateLimitStore {
@@ -89,19 +96,19 @@ async function authenticatedLimit(
       res.set("Retry-After", String(Math.max(1, Math.ceil(ttlMs / 1000))));
       return res.status(429).type("application/problem+json").json({
         type: "about:blank", title: "Too Many Requests", status: 429,
-        code: "POINT_PURCHASE_RATE_LIMITED",
-        detail: "Demasiados intentos de compra; esperá y reintentá con la misma Idempotency-Key",
+        code: options.errors?.limitedCode ?? "POINT_PURCHASE_RATE_LIMITED",
+        detail: options.errors?.limitedDetail ?? "Demasiados intentos de compra; esperá y reintentá con la misma Idempotency-Key",
         instance: req.path,
       });
     }
   } catch {
     // No raw Redis errors, URLs, JWTs, user IDs or purchase data in logs.
-    console.error("POINT_PURCHASE_RATE_LIMIT_UNAVAILABLE");
+    console.error(options.errors?.unavailableCode ?? "POINT_PURCHASE_RATE_LIMIT_UNAVAILABLE");
     res.set("Retry-After", "1");
     return res.status(503).type("application/problem+json").json({
       type: "about:blank", title: "Service Unavailable", status: 503,
-      code: "POINT_PURCHASE_RATE_LIMIT_UNAVAILABLE",
-      detail: "No se pudo verificar el límite de compras; reintentá con la misma Idempotency-Key",
+      code: options.errors?.unavailableCode ?? "POINT_PURCHASE_RATE_LIMIT_UNAVAILABLE",
+      detail: options.errors?.unavailableDetail ?? "No se pudo verificar el límite de compras; reintentá con la misma Idempotency-Key",
       instance: req.path,
     });
   }

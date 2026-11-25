@@ -18,6 +18,7 @@ import {
 } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
+import { billingStaffRouter, canonicalBillingPath } from "./routes/billingStaff";
 
 export const app = express();
 app.set("trust proxy", config.trustProxy);
@@ -32,6 +33,7 @@ app.use(
 
 app.use(attachTraceId);
 app.use(healthRouter);
+app.use(canonicalBillingPath);
 
 // Provider callbacks use Billing's separate authenticated listener, never JWT
 // exceptions or the private /billing proxy (also deny for logged-in clients).
@@ -72,6 +74,9 @@ app.all(
 
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);
+// Administrative Billing owns its whole subtree before legacy fail-open
+// revocation and the generic proxy. Bearer JWT is forwarded unchanged.
+app.use("/billing/staff", billingStaffRouter());
 app.use(checkRevocation);
 app.use(injectUserRole);
 
