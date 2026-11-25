@@ -152,6 +152,19 @@ describe("staff Billing HTTP boundary", () => {
     expect((await send()).status).toBe(201);
   });
 
+  it("uses the existing JWT middleware without requiring a separate expiration property", async () => {
+    const token = jwt.sign({ sub: actor, rol: "staff", type: "access" }, "test-secret");
+    // Billing still independently validates its credentials; the Gateway must
+    // preserve its existing JWT contract and propagate that upstream decision.
+    responseStatus = 401;
+    const response = await send(adjustment, token);
+    expect(response.status).toBe(401);
+    expect(response.body.code).toBe("BILLING_BUSINESS_REJECTION");
+    expect(get).toHaveBeenCalledWith(`password_revoked:${actor}`);
+    expect(received).toHaveLength(1);
+    expect(received[0].headers.authorization).toBe(`Bearer ${token}`);
+  });
+
   it.each(["not-a-timestamp", "", "1.5", "-1", "9007199254740992"])("fails closed for malformed Redis revocation %p", async value => {
     const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
     try {
@@ -204,7 +217,7 @@ describe("staff Billing HTTP boundary", () => {
 
   it.each([
     undefined, "invalid", jwt.sign({ sub: actor, rol: "staff", type: "refresh" }, "test-secret"),
-    jwt.sign({ sub: actor, rol: "staff", type: "access" }, "test-secret"),
+    jwt.sign({ sub: actor, rol: "staff", type: "access" }, "test-secret", { expiresIn: -1 }),
     jwt.sign({ sub: actor, rol: "staff", type: "access" }, "test-secret", { expiresIn: 300, noTimestamp: true }),
     jwt.sign({ sub: "not-a-uuid", rol: "staff", type: "access" }, "test-secret", { expiresIn: 300 }),
   ])("rejects invalid administrative JWT identity before Redis: %p", async token => {
