@@ -82,6 +82,17 @@ app.use("/platform", injectUserId, notificationsProxy);
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
 app.use("/users", usersProxy);
+// Borrar archivos de media es interno: lo hacen users, servers y messaging por
+// la red de Docker al reemplazar una imagen o eliminar un mensaje. Desde afuera,
+// cualquier usuario logueado podría borrar avatares o adjuntos ajenos.
+app.delete("/media/*", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
+// Copiar adjuntos también es interno (messaging, al reenviar un mensaje): desde
+// afuera serviría para duplicar archivos ajenos en el bucket.
+app.post("/media/copy", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
 app.use("/media", mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
@@ -102,6 +113,10 @@ app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
 app.use("/direct-messages", injectUserId, messagingProxy);
 app.use("/direct-conversations", injectUserId, messagingProxy);
+// GIFs (búsqueda en GIPHY): messaging pone la API key. La cuota de GIPHY es de
+// toda la app, así que se limita por IP; el picker busca con debounce.
+app.use("/gifs", rateLimit({ windowSeconds: 60, maxAttempts: 60, bucket: "gifs" }));
+app.use("/gifs", injectUserId, messagingProxy);
 // Backoffice: listado, suspensión y reactivación de servidores. requireStaff es la
 // primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
 // reenvía tal cual) y el rol, sin depender de headers inyectados.

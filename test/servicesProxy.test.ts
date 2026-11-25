@@ -111,6 +111,23 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     });
   });
 
+  describe("GIFs hacia discordia-messaging", () => {
+    it.each(["/gifs/trending?limit=24", "/gifs/search?q=gato&offset=24"])(
+      "GET %s llega con el path completo y el Authorization original",
+      async (path) => {
+        const token = signToken("gif-user");
+        const res = await request(app).get(path).set("Authorization", `Bearer ${token}`);
+        expect(res.status).toBe(200);
+        expect(lastMessagingRequest.url).toBe(path);
+        expect(lastMessagingRequest.headers?.authorization).toBe(`Bearer ${token}`);
+        expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("gif-user");
+      },
+    );
+    it("requiere autenticación", async () => {
+      expect((await request(app).get("/gifs/trending")).status).toBe(401);
+    });
+  });
+
   describe("/read-states hacia discordia-notifications", () => {
     beforeEach(() => {
       lastNotificationsRequest = {};
