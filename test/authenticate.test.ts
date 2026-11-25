@@ -43,6 +43,18 @@ describe("authenticate", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it("lee el claim bot del access token (solo el booleano true)", () => {
+    const run = (extra: Record<string, unknown>) => {
+      const token = jwt.sign({ sub: "u", rol: "user", type: "access", ...extra }, process.env.JWT_SECRET!);
+      const req = { path: "/channels/x", headers: { authorization: `Bearer ${token}` } } as AuthenticatedRequest;
+      authenticate(req, mockResponse(), jest.fn());
+      return req.user;
+    };
+    expect(run({ bot: true })).toEqual({ id: "u", rol: "user", bot: true });
+    expect(run({})).toEqual({ id: "u", rol: "user" });
+    expect(run({ bot: "true" })).toEqual({ id: "u", rol: "user" });
+  });
+
   it('rechaza con 401 un token con type "mfa" en una ruta protegida', () => {
     const token = jwt.sign({ sub: "user-1", type: "mfa", jti: "j" }, process.env.JWT_SECRET!);
     const req = {
