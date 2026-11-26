@@ -239,6 +239,23 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     });
   });
 
+  describe("expediente de usuario hacia discordia-servers", () => {
+    const path = "/staff/users/11111111-1111-4111-8111-111111111111/dossier";
+    it("conserva la ruta y el JWT de staff", async () => {
+      const token = signToken("staff-dossier", "staff");
+      const response = await request(app).get(path).set("Authorization", `Bearer ${token}`);
+      expect(response.status).toBe(200);
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    });
+    it("rechaza usuarios comunes y consultas sin sesión antes de llamar al servicio", async () => {
+      const before = serversRequestCount;
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set("Authorization", `Bearer ${signToken("user")}`)).status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+    });
+  });
+
   describe("DELETE /staff/servers/:id hacia discordia-servers (eliminar servidor)", () => {
     const serverId = "11111111-1111-4111-8111-111111111111";
     const body = { reason: "Incumple los términos", confirmationName: "Club" };

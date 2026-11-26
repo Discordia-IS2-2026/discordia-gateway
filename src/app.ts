@@ -116,6 +116,7 @@ app.use("/gifs", injectUserId, messagingProxy);
 // primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
 // reenvía tal cual) y el rol, sin depender de headers inyectados.
 app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
+app.use("/staff/users", requireStaff, injectUserId, serversProxy);
 app.use("/staff/metrics", requireStaff, injectUserId, serversProxy);
 app.use("/read-states", injectUserId, notificationsProxy);
 // Push (suscripciones, preferencias y clave VAPID): misma autenticación que /read-states.
