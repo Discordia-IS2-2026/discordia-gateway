@@ -12,11 +12,9 @@ export function requireStaffSession(store: RevocationStore = redis) {
     res.set("Cache-Control", "no-store");
     const actor = req.user?.id;
     const issuedAt = req.tokenIssuedAt;
-    const expiresAt = req.tokenExpiresAt;
     const now = Math.floor(Date.now() / 1000);
     if (typeof actor !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(actor) ||
-      !Number.isSafeInteger(issuedAt) || issuedAt! < 0 || issuedAt! > now ||
-      !Number.isSafeInteger(expiresAt) || expiresAt! <= now || expiresAt! <= issuedAt!) {
+      !Number.isSafeInteger(issuedAt) || issuedAt! < 0 || issuedAt! > now) {
       return res.status(401).json({ detail: "Identidad autenticada inválida" });
     }
     let timer: ReturnType<typeof setTimeout> | undefined;

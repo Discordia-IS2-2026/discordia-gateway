@@ -23,7 +23,10 @@ el middleware CORS existente y no llega a Billing ni ejecuta operaciones.
 1. CORS/tracing y comprobación de ruta canónica.
 2. Autenticación del JWT de acceso con la clave configurada.
 3. `requireStaff`: el rol de plataforma debe ser `staff` en el JWT validado.
-4. UUID e `iat`/`exp` válidos y consulta Redis de `password_revoked:<uuid>`.
+4. UUID e `iat` válidos y consulta Redis de `password_revoked:<uuid>`.
+   La expiración la verifica `jwt.verify()` en `authenticate`, igual que en las
+   rutas staff existentes; no se agrega `tokenExpiresAt` ni otra comprobación
+   exclusiva de `exp`. Billing y Users mantienen su validación independiente.
 5. Solo para POST de ajustes: contador Lua atómico por administrador.
 6. Sustitución de headers de identidad por la identidad del JWT y proxy a Billing.
 
