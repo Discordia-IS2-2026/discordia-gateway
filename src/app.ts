@@ -18,6 +18,7 @@ import {
 } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
+import { billingStaffRouter, canonicalBillingPath } from "./routes/billingStaff";
 
 export const app = express();
 app.set("trust proxy", config.trustProxy);
@@ -26,11 +27,13 @@ app.use(
   cors({
     origin: config.corsAllowedOrigins,
     credentials: true,
+    exposedHeaders: ["Retry-After"],
   })
 );
 
 app.use(attachTraceId);
 app.use(healthRouter);
+app.use(canonicalBillingPath);
 
 // Provider callbacks use Billing's separate authenticated listener, never JWT
 // exceptions or the private /billing proxy (also deny for logged-in clients).
@@ -71,6 +74,9 @@ app.all(
 
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);
+// Administrative Billing owns its whole subtree before legacy fail-open
+// revocation and the generic proxy. Bearer JWT is forwarded unchanged.
+app.use("/billing/staff", billingStaffRouter());
 app.use(checkRevocation);
 app.use(injectUserRole);
 
@@ -100,6 +106,10 @@ app.get("/billing/users/:userId/premium-badge", rateLimit({
 }));
 app.post("/billing/users/premium-badges", rateLimit({
   windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
+}));
+// Only this POST: JWT/revocation already ran. Never key by client identity or idempotency headers.
+app.post("/billing/me/point-purchases", rateLimit({
+  ...config.pointPurchaseRateLimit, bucket: "billing-point-purchases", scope: "user",
 }));
 app.use("/billing", injectUserId, billingProxy);
 app.use("/invites", injectUserId, serversProxy);

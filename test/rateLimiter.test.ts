@@ -6,6 +6,7 @@ jest.mock("redis", () => {
     expire: jest.fn(),
     pTTL: jest.fn(),
     ping: jest.fn().mockResolvedValue("PONG"),
+    eval: jest.fn(),
   };
   return { createClient: jest.fn(() => client) };
 });
@@ -19,6 +20,7 @@ function mockReqRes() {
   const req: any = { ip: "1.2.3.4", path: "/auth/login" };
   const res: any = {
     status: jest.fn().mockReturnThis(),
+    type: jest.fn().mockReturnThis(),
     json: jest.fn(),
     set: jest.fn().mockReturnThis(),
   };
@@ -135,6 +137,58 @@ describe("rateLimit", () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
+describe("authenticated purchase limiter", () => {
+  const actor = "f597a546-7de1-4d17-936e-06293cb1f814";
+  beforeEach(() => jest.clearAllMocks());
+
+  it("uses one atomic call and canonical JWT identity; does not use client identity or separate INCR/EXPIRE", async () => {
+    redisMock.eval.mockResolvedValueOnce([1, 60000]);
+    const { req, res, next } = mockReqRes();
+    req.user = { id: actor.toUpperCase() };
+    req.headers = { "x-user-id": "forged" };
+    await rateLimit({ scope: "user", bucket: "billing-point-purchases", windowSeconds: 60, maxAttempts: 5 })(req, res, next);
+    expect(redisMock.eval).toHaveBeenCalledWith(expect.stringContaining("PEXPIRE"), {
+      keys: [`ratelimit:billing-point-purchases:user:${actor}`], arguments: ["60000"],
+    });
+    expect(redisMock.incr).not.toHaveBeenCalled();
+    expect(redisMock.expire).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not grant access on malformed Redis results", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (const result of [null, [], [0, 60000], [1, -1], ["1", 100], [NaN, 100]]) {
+        redisMock.eval.mockResolvedValueOnce(result);
+        const { req, res, next } = mockReqRes();
+        req.user = { id: actor };
+        await rateLimit({ scope: "user", windowSeconds: 60, maxAttempts: 5 })(req, res, next);
+        expect(res.status).toHaveBeenCalledWith(503);
+        expect(next).not.toHaveBeenCalled();
+      }
+    } finally { log.mockRestore(); }
+  });
+
+  it("bounds a hanging Redis request and never calls the upstream later", async () => {
+    jest.useFakeTimers();
+    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    let resolve!: (value: number[]) => void;
+    redisMock.eval.mockReturnValueOnce(new Promise<number[]>((done) => { resolve = done; }));
+    const { req, res, next } = mockReqRes();
+    req.user = { id: actor };
+    try {
+      const pending = rateLimit({ scope: "user", windowSeconds: 60, maxAttempts: 5 })(req, res, next);
+      await jest.advanceTimersByTimeAsync(1000);
+      await pending;
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(next).not.toHaveBeenCalled();
+      resolve([1, 60000]);
+      await Promise.resolve();
+      expect(next).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); log.mockRestore(); }
   });
 });
 
