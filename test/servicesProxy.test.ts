@@ -258,6 +258,42 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     });
   });
 
+  describe("expediente de usuario hacia discordia-servers", () => {
+    const path = "/staff/users/11111111-1111-4111-8111-111111111111/dossier";
+    it("conserva la ruta y el JWT de staff", async () => {
+      const token = signToken("staff-dossier", "staff");
+      const response = await request(app).get(path).set("Authorization", `Bearer ${token}`);
+      expect(response.status).toBe(200);
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    });
+    it("rechaza usuarios comunes y consultas sin sesión antes de llamar al servicio", async () => {
+      const before = serversRequestCount;
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set("Authorization", `Bearer ${signToken("user")}`)).status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+    });
+  });
+
+  describe("CA2 y CA3: expediente de servidor y actividad reservados para staff", () => {
+    const prefix = "/staff/servers/11111111-1111-4111-8111-111111111111";
+    it.each([`${prefix}/dossier`, `${prefix}/activity-metrics?period=7d`])(
+      "%s conserva la ruta, query e identidad y bloquea accesos sin permisos", async (path) => {
+        const before = serversRequestCount;
+        expect((await request(app).get(path)).status).toBe(401);
+        expect((await request(app).get(path).set("Authorization", "Bearer invalido")).status).toBe(401);
+        expect((await request(app).get(path).set("Authorization", `Bearer ${signToken("owner")}`).set("x-user-role", "staff")).status).toBe(403);
+        expect(serversRequestCount).toBe(before);
+        const token = signToken("staff-server-dossier", "staff");
+        const response = await request(app).get(path).set("Authorization", `Bearer ${token}`).set("x-user-id", "forged");
+        expect(response.status).toBe(200);
+        expect(lastServersRequest.url).toBe(path);
+        expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+        expect(lastServersRequest.headers?.["x-user-id"]).toBe("staff-server-dossier");
+      },
+    );
+  });
+
   describe("DELETE /staff/servers/:id hacia discordia-servers (eliminar servidor)", () => {
     const serverId = "11111111-1111-4111-8111-111111111111";
     const body = { reason: "Incumple los términos", confirmationName: "Club" };
