@@ -98,7 +98,9 @@ app.delete("/media/*", (_req, res) => {
 app.post("/media/copy", (_req, res) => {
   res.status(404).json({ detail: "Ruta no encontrada" });
 });
-app.use("/media", mediaProxy);
+// injectUserId: media consulta a billing con ese usuario para saber si el límite
+// de adjuntos es de 10 MB o de 50 MB (Premium) al firmar la subida.
+app.use("/media", injectUserId, mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
 app.get("/billing/users/:userId/premium-badge", rateLimit({
