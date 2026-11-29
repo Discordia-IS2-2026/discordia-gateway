@@ -43,6 +43,7 @@ describe("discordia-gateway - app end-to-end", () => {
   let mediaServer: http.Server;
   let lastUsersRequest: { method?: string; url?: string } = {};
   let lastMediaRequest: { method?: string; url?: string } = {};
+  let lastMediaUserId: string | string[] | undefined;
 
   beforeAll((done) => {
     usersServer = http.createServer((req, res) => {
@@ -52,6 +53,7 @@ describe("discordia-gateway - app end-to-end", () => {
     });
     mediaServer = http.createServer((req, res) => {
       lastMediaRequest = { method: req.method, url: req.url };
+      lastMediaUserId = req.headers["x-user-id"];
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ pathRecibido: req.url }));
     });
@@ -519,6 +521,16 @@ describe("discordia-gateway - app end-to-end", () => {
 
       expect(res.status).toBe(200);
       expect(lastMediaRequest).toEqual({ method: "POST", url: "/media/presign" });
+    });
+
+    it("POST /media/presign le pasa a media quién sube (x-user-id) y no confía en el del cliente", async () => {
+      await request(app)
+        .post("/media/presign")
+        .set("Authorization", `Bearer ${signToken("user")}`)
+        .set("x-user-id", "falso-del-cliente")
+        .send({ purpose: "attachment", content_type: "image/png", size_bytes: 10 });
+
+      expect(lastMediaUserId).toBe("test-user");
     });
 
     it("DELETE /media/* no llega a discordia-media: borrar archivos es solo interno", async () => {
