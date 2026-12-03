@@ -72,6 +72,13 @@ límites preexistentes por IP y su política de fallos no se modifican.
 
 ### Idempotencia y recuperación
 
+`GET /billing/me/point-purchases?status=PENDING_PAYMENT&limit=20&cursor=...`
+usa el proxy autenticado `/billing` existente, sin una ruta alternativa ni un
+segundo proxy. Conserva los parámetros de paginación/filtro, sustituye `x-user-id`
+por el actor del JWT y preserva Problem Details y `Cache-Control: no-store`.
+No consume la cuota de creación de compras. Billing filtra por ese actor y solo
+lee PostgreSQL; el listado no consulta Mercado Pago ni modifica operaciones.
+
 **Todos** los POST cuentan, incluso si repiten `Idempotency-Key`: eximir claves
 suministradas por el cliente permitiría eludir el límite. El Gateway no lee ni
 consume el body, no cambia la clave, no genera otra y no reintenta el proxy.
