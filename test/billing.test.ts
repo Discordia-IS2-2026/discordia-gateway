@@ -44,6 +44,17 @@ describe("Billing through Gateway", () => {
             headers: req.headers,
             body,
           });
+          if (req.method === "GET" && req.url?.startsWith("/billing/me/point-purchases?")) {
+            const invalid = new URL(req.url, "http://billing").searchParams.get("status") === "invalid";
+            res.writeHead(invalid ? 400 : 200, {
+              "content-type": invalid ? "application/problem+json" : "application/json",
+              "cache-control": "no-store",
+            });
+            res.end(JSON.stringify(invalid
+              ? { type: "about:blank", status: 400, code: "INVALID_REQUEST" }
+              : { data: [], nextCursor: null }));
+            return;
+          }
           if (req.url?.includes("/billing/users/")) {
             if (
               req.url === "/billing/users/premium-badges" &&
@@ -98,6 +109,26 @@ describe("Billing through Gateway", () => {
   beforeEach(() => {
     received.length = 0;
     (redis.eval as jest.Mock).mockReset().mockResolvedValue([1, 60000]);
+  });
+  it("routes the own-purchases listing with filters/cursor, validated identity and no purchase-write quota", async () => {
+    const path = "/billing/me/point-purchases?status=PENDING_PAYMENT&limit=20&cursor=opaque_cursor";
+    expect((await request(app).get(path).set("x-user-id", user)).status).toBe(401);
+    expect((await request(app).get(path).set("Authorization", "Bearer invalid")).status).toBe(401);
+    expect(received).toHaveLength(0);
+    const response = await request(app).get(path)
+      .set("Authorization", `Bearer ${token}`).set("x-user-id", "forged");
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ data: [], nextCursor: null });
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(received[0].path).toBe(path);
+    expect(received[0].method).toBe("GET");
+    expect(received[0].headers["x-user-id"]).toBe(user);
+    expect(redis.eval).not.toHaveBeenCalled();
+    const invalid = await request(app).get("/billing/me/point-purchases?status=invalid")
+      .set("Authorization", `Bearer ${token}`);
+    expect(invalid.status).toBe(400);
+    expect(invalid.type).toBe("application/problem+json");
+    expect(invalid.body.code).toBe("INVALID_REQUEST");
   });
   it("limits only point purchase POSTs by validated JWT actor, independent of forged headers/IP/key/body", async () => {
     const counts = new Map<string, number>();
