@@ -43,6 +43,7 @@ describe("discordia-gateway - app end-to-end", () => {
   let mediaServer: http.Server;
   let lastUsersRequest: { method?: string; url?: string } = {};
   let lastMediaRequest: { method?: string; url?: string } = {};
+  let lastMediaUserId: string | string[] | undefined;
 
   beforeAll((done) => {
     usersServer = http.createServer((req, res) => {
@@ -52,6 +53,7 @@ describe("discordia-gateway - app end-to-end", () => {
     });
     mediaServer = http.createServer((req, res) => {
       lastMediaRequest = { method: req.method, url: req.url };
+      lastMediaUserId = req.headers["x-user-id"];
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ pathRecibido: req.url }));
     });
@@ -190,6 +192,28 @@ describe("discordia-gateway - app end-to-end", () => {
         expect(lastUsersRequest.url).toBe(path);
       }
     );
+
+    it("GET /users/connections/spotify/callback (vuelta de Spotify) no exige token y conserva la query", async () => {
+      const res = await request(app).get("/users/connections/spotify/callback?code=abc&state=xyz");
+
+      expect(res.status).toBe(200);
+      expect(lastUsersRequest.url).toBe("/users/connections/spotify/callback?code=abc&state=xyz");
+    });
+
+    it("el resto de /users/connections sigue exigiendo token", async () => {
+      const res = await request(app).post("/users/connections/spotify/start");
+
+      expect(res.status).toBe(401);
+    });
+
+    it("bloquea con 429 el callback de Spotify al superar el máximo", async () => {
+      redisMock.incr.mockResolvedValue(31);
+
+      const res = await request(app).get("/users/connections/spotify/callback?state=x");
+
+      expect(res.status).toBe(429);
+      redisMock.incr.mockResolvedValue(1);
+    });
 
     it("propaga el x-trace-id en la respuesta", async () => {
       const res = await request(app).get("/livez");
@@ -481,6 +505,60 @@ describe("discordia-gateway - app end-to-end", () => {
 
       expect(res.status).toBe(401);
       expect(lastUsersRequest.url).toBeUndefined();
+    });
+  });
+
+  describe("/media", () => {
+    beforeEach(() => {
+      lastMediaRequest = {};
+    });
+
+    it("POST /media/presign con token llega a discordia-media con el path completo", async () => {
+      const res = await request(app)
+        .post("/media/presign")
+        .set("Authorization", `Bearer ${signToken("user")}`)
+        .send({ purpose: "attachment", content_type: "image/png", size_bytes: 10 });
+
+      expect(res.status).toBe(200);
+      expect(lastMediaRequest).toEqual({ method: "POST", url: "/media/presign" });
+    });
+
+    it("POST /media/presign le pasa a media quién sube (x-user-id) y no confía en el del cliente", async () => {
+      await request(app)
+        .post("/media/presign")
+        .set("Authorization", `Bearer ${signToken("user")}`)
+        .set("x-user-id", "falso-del-cliente")
+        .send({ purpose: "attachment", content_type: "image/png", size_bytes: 10 });
+
+      expect(lastMediaUserId).toBe("test-user");
+    });
+
+    it("DELETE /media/* no llega a discordia-media: borrar archivos es solo interno", async () => {
+      const res = await request(app)
+        .delete("/media/attachment/0f8fad5b-d9cb-469f-a165-70867728950e.png")
+        .set("Authorization", `Bearer ${signToken("user")}`);
+
+      expect(res.status).toBe(404);
+      expect(lastMediaRequest).toEqual({});
+    });
+
+    it("POST /media/copy no llega a discordia-media: copiar adjuntos es solo interno", async () => {
+      const res = await request(app)
+        .post("/media/copy")
+        .set("Authorization", `Bearer ${signToken("user")}`)
+        .send({ object_key: "attachment/0f8fad5b-d9cb-469f-a165-70867728950e.png" });
+
+      expect(res.status).toBe(404);
+      expect(lastMediaRequest).toEqual({});
+    });
+
+    it("DELETE /media/* tampoco pasa para staff", async () => {
+      const res = await request(app)
+        .delete("/media/avatar/algo.png")
+        .set("Authorization", `Bearer ${signToken("staff")}`);
+
+      expect(res.status).toBe(404);
+      expect(lastMediaRequest).toEqual({});
     });
   });
 

@@ -39,6 +39,8 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
   } = {};
   let lastMessagingRequest: { url?: string; headers?: http.IncomingHttpHeaders; method?: string; body?: string } = {};
   let serversRequestCount = 0;
+  // Respuesta que devuelve el siguiente request a messaging (por defecto, 200 { pathRecibido }).
+  let nextMessagingResponse: { status: number; body: unknown } | null = null;
 
   beforeAll((done) => {
     serversServer = http.createServer((req, res) => {
@@ -56,8 +58,10 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
       req.on("data", (chunk) => (body += chunk));
       req.on("end", () => {
         lastMessagingRequest = { url: req.url, headers: req.headers, method: req.method, body };
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ pathRecibido: req.url }));
+        const reply = nextMessagingResponse ?? { status: 200, body: { pathRecibido: req.url } };
+        nextMessagingResponse = null;
+        res.writeHead(reply.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(reply.body));
       });
     });
 
@@ -79,6 +83,25 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
 
   afterAll((done) => {
     serversServer.close(() => messagingServer.close(() => notificationsServer.close(done)));
+  });
+
+  it.each([true, false])("conserva la identidad bot=%s al enviar mensajes tras integrar staff points", async (bot) => {
+    const token = jwt.sign({ sub: "music-bot", rol: "user", type: "access", bot }, "test-secret", { expiresIn: 300 });
+    const response = await request(app)
+      .post("/channels/channel-1/messages")
+      .set("Authorization", `Bearer ${token}`)
+      .set("x-user-id", "forged-user")
+      .set("x-user-role", "staff")
+      .set("x-user-bot", bot ? "false" : "true")
+      .send({ content: "mensaje del bot" });
+
+    expect(response.status).toBe(200);
+    expect(lastMessagingRequest.url).toBe("/channels/channel-1/messages");
+    expect(lastMessagingRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("music-bot");
+    expect(lastMessagingRequest.headers?.["x-user-role"]).toBe("user");
+    expect(lastMessagingRequest.headers?.["x-user-bot"]).toBe(bot ? "true" : undefined);
+    expect(JSON.parse(lastMessagingRequest.body!)).toEqual({ content: "mensaje del bot" });
   });
 
   describe("mensajes directos hacia discordia-messaging", () => {
@@ -104,6 +127,23 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
     it.each(["/direct-messages", "/direct-conversations"])("%s requires authentication", async (path) => {
       expect((await request(app).get(path)).status).toBe(401);
       expect((await request(app).get(path).set("Authorization", "Bearer invalid")).status).toBe(401);
+    });
+  });
+
+  describe("GIFs hacia discordia-messaging", () => {
+    it.each(["/gifs/trending?limit=24", "/gifs/search?q=gato&offset=24"])(
+      "GET %s llega con el path completo y el Authorization original",
+      async (path) => {
+        const token = signToken("gif-user");
+        const res = await request(app).get(path).set("Authorization", `Bearer ${token}`);
+        expect(res.status).toBe(200);
+        expect(lastMessagingRequest.url).toBe(path);
+        expect(lastMessagingRequest.headers?.authorization).toBe(`Bearer ${token}`);
+        expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("gif-user");
+      },
+    );
+    it("requiere autenticación", async () => {
+      expect((await request(app).get("/gifs/trending")).status).toBe(401);
     });
   });
 
@@ -216,6 +256,42 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
       expect(res.status).toBe(401);
       expect(notificationsRequestCount).toBe(before);
     });
+  });
+
+  describe("expediente de usuario hacia discordia-servers", () => {
+    const path = "/staff/users/11111111-1111-4111-8111-111111111111/dossier";
+    it("conserva la ruta y el JWT de staff", async () => {
+      const token = signToken("staff-dossier", "staff");
+      const response = await request(app).get(path).set("Authorization", `Bearer ${token}`);
+      expect(response.status).toBe(200);
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+    });
+    it("rechaza usuarios comunes y consultas sin sesión antes de llamar al servicio", async () => {
+      const before = serversRequestCount;
+      expect((await request(app).get(path)).status).toBe(401);
+      expect((await request(app).get(path).set("Authorization", `Bearer ${signToken("user")}`)).status).toBe(403);
+      expect(serversRequestCount).toBe(before);
+    });
+  });
+
+  describe("CA2 y CA3: expediente de servidor y actividad reservados para staff", () => {
+    const prefix = "/staff/servers/11111111-1111-4111-8111-111111111111";
+    it.each([`${prefix}/dossier`, `${prefix}/activity-metrics?period=7d`])(
+      "%s conserva la ruta, query e identidad y bloquea accesos sin permisos", async (path) => {
+        const before = serversRequestCount;
+        expect((await request(app).get(path)).status).toBe(401);
+        expect((await request(app).get(path).set("Authorization", "Bearer invalido")).status).toBe(401);
+        expect((await request(app).get(path).set("Authorization", `Bearer ${signToken("owner")}`).set("x-user-role", "staff")).status).toBe(403);
+        expect(serversRequestCount).toBe(before);
+        const token = signToken("staff-server-dossier", "staff");
+        const response = await request(app).get(path).set("Authorization", `Bearer ${token}`).set("x-user-id", "forged");
+        expect(response.status).toBe(200);
+        expect(lastServersRequest.url).toBe(path);
+        expect(lastServersRequest.headers?.authorization).toBe(`Bearer ${token}`);
+        expect(lastServersRequest.headers?.["x-user-id"]).toBe("staff-server-dossier");
+      },
+    );
   });
 
   describe("DELETE /staff/servers/:id hacia discordia-servers (eliminar servidor)", () => {
@@ -505,6 +581,67 @@ describe("Ruteo hacia discordia-servers, discordia-messaging y discordia-notific
         .set("x-user-role", "staff");
 
       expect(lastMessagingRequest.headers?.["x-user-role"]).toBe("user");
+    });
+  });
+
+  describe("aislamiento temporal (member timeout)", () => {
+    const SERVER_ID = "11111111-1111-4111-8111-111111111111";
+    const MEMBERSHIP_ID = "22222222-2222-4222-8222-222222222222";
+    const path = `/servers/${SERVER_ID}/members/${MEMBERSHIP_ID}/timeout`;
+
+    beforeEach(() => {
+      lastServersRequest = {};
+    });
+
+    it("PUT .../timeout llega a servers con método, path, body y el x-user-id del JWT", async () => {
+      const res = await request(app)
+        .put(path)
+        .set("Authorization", `Bearer ${signToken("moderador")}`)
+        .set("x-user-id", "usuario-suplantado")
+        .send({ durationSeconds: 600, reason: "flood" });
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.method).toBe("PUT");
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("moderador");
+      expect(lastServersRequest.headers?.["content-type"]).toMatch(/^application\/json/);
+      expect(JSON.parse(lastServersRequest.body ?? "")).toEqual({ durationSeconds: 600, reason: "flood" });
+    });
+
+    it("DELETE .../timeout llega a servers con el x-user-id del JWT", async () => {
+      const res = await request(app).delete(path).set("Authorization", `Bearer ${signToken("moderador")}`);
+
+      expect(res.status).toBe(200);
+      expect(lastServersRequest.method).toBe("DELETE");
+      expect(lastServersRequest.url).toBe(path);
+      expect(lastServersRequest.headers?.["x-user-id"]).toBe("moderador");
+    });
+
+    it("sin token responde 401 y no llega a servers", async () => {
+      const before = serversRequestCount;
+      expect((await request(app).put(path).send({ durationSeconds: 60 })).status).toBe(401);
+      expect((await request(app).delete(path)).status).toBe(401);
+      expect(serversRequestCount).toBe(before);
+    });
+
+    it("el 403 member_timed_out de messaging llega al cliente sin cambios", async () => {
+      const error = {
+        error: {
+          code: "member_timed_out",
+          message: "member is timed out until 2026-11-14T12:10:00.000Z",
+          until: "2026-11-14T12:10:00.000Z",
+        },
+      };
+      nextMessagingResponse = { status: 403, body: error };
+      const res = await request(app)
+        .post("/channels/33333333-3333-4333-8333-333333333333/messages")
+        .set("Authorization", `Bearer ${signToken("aislado")}`)
+        .send({ clientMsgId: "c-1", content: "hola" });
+
+      expect(res.status).toBe(403);
+      expect(res.headers["content-type"]).toMatch(/^application\/json/);
+      expect(res.body).toEqual(error);
+      expect(lastMessagingRequest.headers?.["x-user-id"]).toBe("aislado");
     });
   });
 });

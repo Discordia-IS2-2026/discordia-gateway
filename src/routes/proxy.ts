@@ -83,3 +83,13 @@ export const presenceProxy = createProxyMiddleware({
   headers: internalHeaders,
   pathRewrite: (_path, req) => (req as Request).originalUrl,
 });
+
+// Bot de música: la web crea la invitación y pide POST /music/join. El bot
+// canjea el código con su propia cuenta y refresca su membresía. No expone
+// WebSocket; el gateway valida el JWT antes de proxear.
+export const musicProxy = createProxyMiddleware({
+  target: config.services.music,
+  changeOrigin: true,
+  headers: internalHeaders,
+  pathRewrite: (_path, req) => (req as Request).originalUrl,
+});

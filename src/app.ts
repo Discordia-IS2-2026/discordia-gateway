@@ -14,9 +14,11 @@ import {
   messagingProxy,
   notificationsProxy,
   voiceProxy,
+  musicProxy,
 } from "./routes/proxy";
 import { healthRouter } from "./health";
 import { config } from "./config";
+import { billingStaffRouter, canonicalBillingPath } from "./routes/billingStaff";
 
 export const app = express();
 app.set("trust proxy", config.trustProxy);
@@ -25,11 +27,13 @@ app.use(
   cors({
     origin: config.corsAllowedOrigins,
     credentials: true,
+    exposedHeaders: ["Retry-After"],
   })
 );
 
 app.use(attachTraceId);
 app.use(healthRouter);
+app.use(canonicalBillingPath);
 
 // Provider callbacks use Billing's separate authenticated listener, never JWT
 // exceptions or the private /billing proxy (also deny for logged-in clients).
@@ -62,8 +66,17 @@ app.use(
   rateLimit({ windowSeconds: 300, maxAttempts: 30 }) // 30 intentos cada 5 min por IP
 );
 
+// Callback OAuth de Spotify: es público, así que se limita por IP.
+app.all(
+  "/users/connections/spotify/callback",
+  rateLimit({ windowSeconds: 300, maxAttempts: 30 }) // 30 intentos cada 5 min por IP
+);
+
 // Validación de JWT para todo lo que no esté en publicRoutes.
 app.use(authenticate);
+// Administrative Billing owns its whole subtree before legacy fail-open
+// revocation and the generic proxy. Bearer JWT is forwarded unchanged.
+app.use("/billing/staff", billingStaffRouter());
 app.use(checkRevocation);
 app.use(injectUserRole);
 
@@ -74,7 +87,20 @@ app.use("/platform", injectUserId, notificationsProxy);
 // Ruteo hacia cada microservicio.
 app.use("/auth", usersProxy);
 app.use("/users", usersProxy);
-app.use("/media", mediaProxy);
+// Borrar archivos de media es interno: lo hacen users, servers y messaging por
+// la red de Docker al reemplazar una imagen o eliminar un mensaje. Desde afuera,
+// cualquier usuario logueado podría borrar avatares o adjuntos ajenos.
+app.delete("/media/*", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
+// Copiar adjuntos también es interno (messaging, al reenviar un mensaje): desde
+// afuera serviría para duplicar archivos ajenos en el bucket.
+app.post("/media/copy", (_req, res) => {
+  res.status(404).json({ detail: "Ruta no encontrada" });
+});
+// injectUserId: media consulta a billing con ese usuario para saber si el límite
+// de adjuntos es de 10 MB o de 50 MB (Premium) al firmar la subida.
+app.use("/media", injectUserId, mediaProxy);
 
 app.use("/servers", injectUserId, serversProxy);
 app.get("/billing/users/:userId/premium-badge", rateLimit({
@@ -83,6 +109,10 @@ app.get("/billing/users/:userId/premium-badge", rateLimit({
 app.post("/billing/users/premium-badges", rateLimit({
   windowSeconds: 60, maxAttempts: 60, bucket: "billing-premium-badges",
 }));
+// Only this POST: JWT/revocation already ran. Never key by client identity or idempotency headers.
+app.post("/billing/me/point-purchases", rateLimit({
+  ...config.pointPurchaseRateLimit, bucket: "billing-point-purchases", scope: "user",
+}));
 app.use("/billing", injectUserId, billingProxy);
 app.use("/invites", injectUserId, serversProxy);
 app.use("/ownership-transfers", injectUserId, serversProxy);
@@ -90,10 +120,15 @@ app.use("/channels", injectUserId, messagingProxy);
 app.use("/messages", injectUserId, messagingProxy);
 app.use("/direct-messages", injectUserId, messagingProxy);
 app.use("/direct-conversations", injectUserId, messagingProxy);
+// GIFs (búsqueda en GIPHY): messaging pone la API key. La cuota de GIPHY es de
+// toda la app, así que se limita por IP; el picker busca con debounce.
+app.use("/gifs", rateLimit({ windowSeconds: 60, maxAttempts: 60, bucket: "gifs" }));
+app.use("/gifs", injectUserId, messagingProxy);
 // Backoffice: listado, suspensión y reactivación de servidores. requireStaff es la
 // primera barrera; discordia-servers vuelve a verificar el JWT (Authorization se
 // reenvía tal cual) y el rol, sin depender de headers inyectados.
 app.use("/staff/servers", requireStaff, injectUserId, serversProxy);
+app.use("/staff/users", requireStaff, injectUserId, serversProxy);
 app.use("/staff/metrics", requireStaff, injectUserId, serversProxy);
 app.use("/read-states", injectUserId, notificationsProxy);
 // Push (suscripciones, preferencias y clave VAPID): misma autenticación que /read-states.
@@ -108,6 +143,9 @@ app.use("/voice/webhooks", (_req, res) => {
   res.status(404).json({ detail: "Ruta no encontrada" });
 });
 app.use("/voice", voiceProxy);
+
+// Bot de música: solo este endpoint; el bot no expone otras rutas por el gateway.
+app.use("/music", injectUserId, musicProxy);
 
 // Ejemplo de ruta reservada para el backoffice: exige además el rol staff.
 app.get("/admin/ping", requireStaff, (_req, res) => {

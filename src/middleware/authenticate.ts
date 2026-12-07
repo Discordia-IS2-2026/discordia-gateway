@@ -3,8 +3,10 @@ import jwt from "jsonwebtoken";
 import { config, publicRoutes } from "../config";
 
 export interface AuthenticatedRequest extends Request {
-  user?: { id: string; rol: "user" | "staff" };
+  /** `bot`: cuenta de servicio (claim `bot` del access token, p. ej. el bot de música). */
+  user?: { id: string; rol: "user" | "staff"; bot?: boolean };
   tokenIssuedAt?: number;
+  tokenExpiresAt?: number;
 }
 
 export function authenticate(
@@ -29,14 +31,17 @@ export function authenticate(
       rol: "user" | "staff";
       type: "access" | "refresh";
       iat?: number;
+      exp?: number;
+      bot?: boolean;
     };
 
     if (payload.type !== "access") {
       return res.status(401).json({ detail: "Token inválido o expirado" });
     }
 
-    req.user = { id: payload.sub, rol: payload.rol };
+    req.user = { id: payload.sub, rol: payload.rol, ...(payload.bot === true ? { bot: true } : {}) };
     req.tokenIssuedAt = payload.iat;
+    req.tokenExpiresAt = payload.exp;
     next();
   } catch (err) {
     return res.status(401).json({ detail: "Token inválido o expirado" });

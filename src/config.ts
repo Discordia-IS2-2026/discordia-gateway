@@ -1,3 +1,6 @@
+import { pointPurchaseRateLimitConfig } from "./pointPurchaseRateLimit.config";
+import { staffPointAdjustmentRateLimitConfig } from "./staffPointAdjustmentRateLimit.config";
+
 function parseTrustProxy(raw: string | undefined): boolean | number | string {
   if (!raw || raw === "false") return false;
   if (raw === "true") return true;
@@ -11,6 +14,8 @@ export const config = {
     throw new Error("JWT_SECRET no está definido");
   })(),
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
+  pointPurchaseRateLimit: pointPurchaseRateLimitConfig(process.env),
+  staffPointAdjustmentRateLimit: staffPointAdjustmentRateLimitConfig(process.env),
   services: {
     users: process.env.USERS_SERVICE_URL ?? "http://localhost:8000",
     media: process.env.MEDIA_SERVICE_URL ?? "http://localhost:8001",
@@ -20,6 +25,7 @@ export const config = {
     voice: process.env.VOICE_SERVICE_URL ?? "http://localhost:4041",
     presence: process.env.PRESENCE_SERVICE_URL ?? "http://localhost:4050",
     billing: process.env.BILLING_SERVICE_URL ?? "http://localhost:4060",
+    music: process.env.MUSIC_SERVICE_URL ?? "http://localhost:4055",
   },
 
   // Detras del balanceador de un PaaS, req.ip seria la IP del PROXY: el rate limit por
@@ -60,4 +66,7 @@ export const publicRoutes = [
   "/auth/google",
   "/auth/google/username-check",
   "/auth/google/complete",
+  // Callback OAuth de Spotify: lo abre el navegador al volver de Spotify, sin JWT.
+  // discordia-users lo autentica con el `state` de un solo uso que guardó en Redis.
+  "/users/connections/spotify/callback",
 ];
